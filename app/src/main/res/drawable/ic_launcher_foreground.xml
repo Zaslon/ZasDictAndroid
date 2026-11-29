@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Windows 版 ZasDictWin.ico の図柄。座標は 256 四方の原画のもので、group で中央 72dp（18〜90）に置く。 -->
+<!-- ZasDictWin の AppIcon/app-icon.svg の図柄。座標は 1024 四方の原画のもので、group で中央 72dp（18〜90）に置く。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
@@ -9,31 +8,16 @@
   <group
       android:translateX="18"
       android:translateY="18"
-      android:scaleX="0.28125"
-      android:scaleY="0.28125">
-    <path android:pathData="M44,32H92A12,12 0 0 1 104,44V212A12,12 0 0 1 92,224H44A12,12 0 0 1 32,212V44A12,12 0 0 1 44,32Z">
-      <aapt:attr name="android:fillColor">
-        <gradient
-            android:type="linear"
-            android:startX="0"
-            android:startY="32"
-            android:endX="0"
-            android:endY="224"
-            android:startColor="#FFC3B0FE"
-            android:endColor="#FF6E4ED7" />
-      </aapt:attr>
-    </path>
+      android:scaleX="0.0703125"
+      android:scaleY="0.0703125">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M44,76H92V92L60,163H92V180H44V163L76,92H44Z" />
+        android:pathData="M484,256C388,208 300,184 152,192L152,648C300,640 388,664 484,712Z" />
     <path
-        android:fillColor="#FFEAEDF6"
-        android:pathData="M136,63H216A8,8 0 0 1 224,71V79A8,8 0 0 1 216,87H136A8,8 0 0 1 128,79V71A8,8 0 0 1 136,63Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M540,256C636,208 724,184 872,192L872,648C724,640 636,664 540,712Z" />
     <path
-        android:fillColor="#FF969BA9"
-        android:pathData="M136,117H216A8,8 0 0 1 224,125V133A8,8 0 0 1 216,141H136A8,8 0 0 1 128,133V125A8,8 0 0 1 136,117Z" />
-    <path
-        android:fillColor="#FF969BA9"
-        android:pathData="M136,168H180A8,8 0 0 1 188,176V184A8,8 0 0 1 180,192H136A8,8 0 0 1 128,184V176A8,8 0 0 1 136,168Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M112,704C300,696 416,720 512,768C608,720 724,696 912,704L912,768C724,760 608,784 512,832C416,784 300,760 112,768Z" />
   </group>
 </vector>
