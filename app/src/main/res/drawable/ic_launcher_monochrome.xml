@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- テーマアイコン用。OS が 1 色で塗るため、縦長の帯から「Z」をくり抜いて形を分ける。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <group
+      android:translateX="18"
+      android:translateY="18"
+      android:scaleX="0.28125"
+      android:scaleY="0.28125">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M44,32H92A12,12 0 0 1 104,44V212A12,12 0 0 1 92,224H44A12,12 0 0 1 32,212V44A12,12 0 0 1 44,32ZM44,76H92V92L60,163H92V180H44V163L76,92H44Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M136,63H216A8,8 0 0 1 224,71V79A8,8 0 0 1 216,87H136A8,8 0 0 1 128,79V71A8,8 0 0 1 136,63ZM136,117H216A8,8 0 0 1 224,125V133A8,8 0 0 1 216,141H136A8,8 0 0 1 128,133V125A8,8 0 0 1 136,117ZM136,168H180A8,8 0 0 1 188,176V184A8,8 0 0 1 180,192H136A8,8 0 0 1 128,184V176A8,8 0 0 1 136,168Z" />
+  </group>
+</vector>
