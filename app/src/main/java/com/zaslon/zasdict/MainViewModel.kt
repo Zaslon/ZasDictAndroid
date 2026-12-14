@@ -151,7 +151,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /**
-     * 辞書を読み込んでいる間 true。この間は ReadingDictionaryDialog で操作を止める。
+     * 端末内の辞書（ローカルファイル・クラウドのキャッシュ）を読み込んでいる間 true。この間は ReadingDictionaryDialog で操作を止める。
      * 読み込み途中の辞書を編集・保存すると、読み込み結果で上書きされたり、空の辞書を書き戻したりするため。
      * init で起動時の読み込みを始め、そこで値を立てるので、init より前に宣言しておく。
      */
@@ -167,40 +167,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             StorageMode.LOCAL -> "通信しています…"
         }
 
-    /** 辞書を読み込んでいる間に出し続ける表示 */
-    val readingStatus: String
-        get() = if (!isSyncing) "辞書を読み込んでいます。" else when (storageMode) {
-            StorageMode.DROPBOX -> "Dropboxから辞書を読み込んでいます。"
-            StorageMode.GITHUB -> "GitHubから辞書を読み込んでいます。"
-            StorageMode.BOX -> "Boxから辞書を読み込んでいます。"
-            StorageMode.LOCAL -> "辞書を読み込んでいます。"
-        }
-
     /**
      * 同期処理を1件だけ実行する。既に実行中なら false を返して何もしない。
      * [block] は Dispatchers.IO 上で実行される。
-     * [reading] が true なら、終わるまで読み込み中として操作を止める。
-     * 通信中の表示が一瞬出ないよう、isSyncing と同時に立てる。
      */
-    private fun launchSync(
-        busyMessage: String = "同期処理中です。完了までお待ちください",
-        reading: Boolean = false,
-        block: suspend () -> Unit,
-    ): Boolean {
+    private fun launchSync(busyMessage: String = "同期処理中です。完了までお待ちください", block: suspend () -> Unit): Boolean {
         if (isSyncing) {
             postFailure(busyMessage)
             return false
         }
         isSyncing = true
-        if (reading) isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 block()
             } finally {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    isSyncing = false
-                    if (reading) isReadingDictionary = false
-                }
+                withContext(NonCancellable + Dispatchers.Main) { isSyncing = false }
             }
         }
         return true
@@ -844,7 +825,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openFromDropbox(path: String, name: String) {
         if (isSyncing) { postFailure("Dropboxと同期中です。完了までお待ちください"); return }
         dropboxBrowserTarget = null
-        launchSync("Dropboxと同期中です。完了までお待ちください", reading = true) {
+        launchSync("Dropboxと同期中です。完了までお待ちください") {
             try {
                 val token = getValidAccessToken()
                 val text = dropboxClient.downloadFile(token, path)
@@ -1177,7 +1158,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = prefs.githubToken ?: run { postFailure("GitHubに接続されていません"); return }
         val owner = prefs.githubOwner ?: return
         val repo = prefs.githubRepo ?: return
-        launchSync("GitHubと同期中です。完了までお待ちください", reading = true) {
+        launchSync("GitHubと同期中です。完了までお待ちください") {
             try {
                 val fileContent = githubClient.getFileContent(token, owner, repo, path)
                 store.loadFromString(fileContent.text)
@@ -1516,7 +1497,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (isSyncing) { postFailure("Boxと同期中です。完了までお待ちください"); return }
         val folderId = boxBrowserFolderId
         boxBrowserTarget = null
-        launchSync("Boxと同期中です。完了までお待ちください", reading = true) {
+        launchSync("Boxと同期中です。完了までお待ちください") {
             try {
                 val token = getValidBoxAccessToken()
                 val text = boxClient.downloadFile(token, fileId)

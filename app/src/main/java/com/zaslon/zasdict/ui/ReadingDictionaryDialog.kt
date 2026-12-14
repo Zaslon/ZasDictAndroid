@@ -24,10 +24,10 @@ import com.zaslon.zasdict.ui.theme.ZasTheme
 /**
  * 辞書の読み込みが終わるまで、操作を止めて待たせる。
  * 画面の上に重ねるだけでは読み上げやキーボードで下の画面に届くため、別のウィンドウになるダイアログで覆う。
- * 戻る操作でも閉じない。通信は各 API クライアントのタイムアウトで必ず終わり、そこで閉じる。
+ * 戻る操作でも閉じない。端末内の読み込みだけに使い、通信を待つ処理には使わない（閉じられないまま待たせ続けるため）。
  */
 @Composable
-fun ReadingDictionaryDialog(active: Boolean, message: String) {
+fun ReadingDictionaryDialog(active: Boolean) {
     if (!active) return
     Dialog(
         onDismissRequest = {},
@@ -55,7 +55,7 @@ fun ReadingDictionaryDialog(active: Boolean, message: String) {
                         strokeWidth = 3.dp,
                     )
                 }
-                Text(message, style = MaterialTheme.typography.bodyLarge)
+                Text("辞書を読み込んでいます。", style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
