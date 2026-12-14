@@ -150,6 +150,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var isSyncing by mutableStateOf(false)
         private set
 
+    /**
+     * 辞書を読み込んでいる間 true。この間は ReadingDictionaryDialog で操作を止める。
+     * 読み込み途中の辞書を編集・保存すると、読み込み結果で上書きされたり、空の辞書を書き戻したりするため。
+     * init で起動時の読み込みを始め、そこで値を立てるので、init より前に宣言しておく。
+     */
+    var isReadingDictionary by mutableStateOf(false)
+        private set
+
     /** 通信中に出し続ける表示 */
     val syncingStatus: String
         get() = when (storageMode) {
@@ -159,21 +167,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             StorageMode.LOCAL -> "通信しています…"
         }
 
+    /** 辞書を読み込んでいる間に出し続ける表示 */
+    val readingStatus: String
+        get() = if (!isSyncing) "辞書を読み込んでいます。" else when (storageMode) {
+            StorageMode.DROPBOX -> "Dropboxから辞書を読み込んでいます。"
+            StorageMode.GITHUB -> "GitHubから辞書を読み込んでいます。"
+            StorageMode.BOX -> "Boxから辞書を読み込んでいます。"
+            StorageMode.LOCAL -> "辞書を読み込んでいます。"
+        }
+
     /**
      * 同期処理を1件だけ実行する。既に実行中なら false を返して何もしない。
      * [block] は Dispatchers.IO 上で実行される。
+     * [reading] が true なら、終わるまで読み込み中として操作を止める。
+     * 通信中の表示が一瞬出ないよう、isSyncing と同時に立てる。
      */
-    private fun launchSync(busyMessage: String = "同期処理中です。完了までお待ちください", block: suspend () -> Unit): Boolean {
+    private fun launchSync(
+        busyMessage: String = "同期処理中です。完了までお待ちください",
+        reading: Boolean = false,
+        block: suspend () -> Unit,
+    ): Boolean {
         if (isSyncing) {
             postFailure(busyMessage)
             return false
         }
         isSyncing = true
+        if (reading) isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 block()
             } finally {
-                withContext(NonCancellable + Dispatchers.Main) { isSyncing = false }
+                withContext(NonCancellable + Dispatchers.Main) {
+                    isSyncing = false
+                    if (reading) isReadingDictionary = false
+                }
             }
         }
         return true
@@ -421,10 +448,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val isDictionaryLoaded: Boolean
         get() = fileName != null && store.isLoaded
 
-    /** 端末内の辞書ファイルを読んでいる間 true。起動直後の一覧が空なのを「辞書が無い」と誤って伝えないために使う。 */
-    var isReadingDictionary by mutableStateOf(false)
-        private set
-
     /** 見出し語表示用フォント（Heksa有効時のみカスタムフォント） */
     val headwordFontFamily: FontFamily?
         get() = if (useIdyerFont) idyerFontFamily else null
@@ -442,16 +465,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val uriString = prefs.lastDictionaryUri ?: return
         val uri = Uri.parse(uriString)
+        isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                loadDictionaryFromUri(uri)
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    postError("前回の辞書を開けませんでした", e)
+                try {
+                    loadDictionaryFromUri(uri)
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        postError("前回の辞書を開けませんでした", e)
+                    }
+                    return@launch
                 }
-                return@launch
+                restoreLocalStash(uriString)
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { isReadingDictionary = false }
             }
-            restoreLocalStash(uriString)
         }
     }
 
@@ -485,6 +513,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openDictionary(uri: Uri) {
+        isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val resolver = getApplication<Application>().contentResolver
@@ -505,28 +534,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("辞書を開けませんでした", e) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { isReadingDictionary = false }
             }
         }
     }
 
     private suspend fun loadDictionaryFromUri(uri: Uri) {
-        withContext(Dispatchers.Main) { isReadingDictionary = true }
-        try {
-            val resolver = getApplication<Application>().contentResolver
-            val text = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: throw IllegalStateException("ファイルを開けません")
-            store.loadFromString(text)
-            engine.rebuild()
-            currentUri = uri
-            changelog.setDictionary(uri.toString())
-            val name = queryDisplayName(uri)
-            withContext(Dispatchers.Main) {
-                fileName = name
-                hasUnsavedChanges = false
-                wordCount = store.wordCount()
-            }
-        } finally {
-            withContext(Dispatchers.Main) { isReadingDictionary = false }
+        val resolver = getApplication<Application>().contentResolver
+        val text = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            ?: throw IllegalStateException("ファイルを開けません")
+        store.loadFromString(text)
+        engine.rebuild()
+        currentUri = uri
+        changelog.setDictionary(uri.toString())
+        val name = queryDisplayName(uri)
+        withContext(Dispatchers.Main) {
+            fileName = name
+            hasUnsavedChanges = false
+            wordCount = store.wordCount()
         }
     }
 
@@ -818,7 +844,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openFromDropbox(path: String, name: String) {
         if (isSyncing) { postFailure("Dropboxと同期中です。完了までお待ちください"); return }
         dropboxBrowserTarget = null
-        launchSync("Dropboxと同期中です。完了までお待ちください") {
+        launchSync("Dropboxと同期中です。完了までお待ちください", reading = true) {
             try {
                 val token = getValidAccessToken()
                 val text = dropboxClient.downloadFile(token, path)
@@ -900,6 +926,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dictName = prefs.dropboxDictName ?: return
         val cache = dropboxCacheFile()
         if (!cache.exists()) return
+        // ViewModel の生成中に立て、最初の描画から読み込み中と示す
+        isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 store.loadFromString(cache.readText())
@@ -916,6 +944,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("端末内の辞書を復元できませんでした", e) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { isReadingDictionary = false }
             }
         }
     }
@@ -1147,7 +1177,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val token = prefs.githubToken ?: run { postFailure("GitHubに接続されていません"); return }
         val owner = prefs.githubOwner ?: return
         val repo = prefs.githubRepo ?: return
-        launchSync("GitHubと同期中です。完了までお待ちください") {
+        launchSync("GitHubと同期中です。完了までお待ちください", reading = true) {
             try {
                 val fileContent = githubClient.getFileContent(token, owner, repo, path)
                 store.loadFromString(fileContent.text)
@@ -1225,6 +1255,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dictName = prefs.githubDictName ?: return
         val cache = gitHubCacheFile()
         if (!cache.exists()) return
+        // ViewModel の生成中に立て、最初の描画から読み込み中と示す
+        isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 store.loadFromString(cache.readText())
@@ -1241,6 +1273,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("端末内の辞書を復元できませんでした", e) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { isReadingDictionary = false }
             }
         }
     }
@@ -1482,7 +1516,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (isSyncing) { postFailure("Boxと同期中です。完了までお待ちください"); return }
         val folderId = boxBrowserFolderId
         boxBrowserTarget = null
-        launchSync("Boxと同期中です。完了までお待ちください") {
+        launchSync("Boxと同期中です。完了までお待ちください", reading = true) {
             try {
                 val token = getValidBoxAccessToken()
                 val text = boxClient.downloadFile(token, fileId)
@@ -1569,6 +1603,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dictName = prefs.boxDictName ?: return
         val cache = boxCacheFile()
         if (!cache.exists()) return
+        // ViewModel の生成中に立て、最初の描画から読み込み中と示す
+        isReadingDictionary = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 store.loadFromString(cache.readText())
@@ -1585,6 +1621,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("端末内の辞書を復元できませんでした", e) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { isReadingDictionary = false }
             }
         }
     }

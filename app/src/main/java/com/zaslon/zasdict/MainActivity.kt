@@ -52,6 +52,7 @@ import com.zaslon.zasdict.ui.EditorScreen
 import com.zaslon.zasdict.ui.ExampleEditorScreen
 import com.zaslon.zasdict.ui.ExamplesScreen
 import com.zaslon.zasdict.ui.LegendScreen
+import com.zaslon.zasdict.ui.ReadingDictionaryDialog
 import com.zaslon.zasdict.ui.SearchScreen
 import com.zaslon.zasdict.ui.SettingsScreen
 import com.zaslon.zasdict.ui.ToolsScreen
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
             }
             ZasDictTheme(einkMode = vm.einkMode, themeMode = vm.themeMode, fontScale = vm.fontScale) {
                 ZasDictApp(vm)
+                ReadingDictionaryDialog(vm.isReadingDictionary, vm.readingStatus)
             }
         }
     }
@@ -150,8 +152,9 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
     }
 
     // 処理中の表示は、処理が終わるまで出し続ける。終わると、この LaunchedEffect が取り消されて消える。
-    LaunchedEffect(vm.isSyncing) {
-        if (vm.isSyncing) {
+    // 読み込み中は ReadingDictionaryDialog が示すので、重ねて出さない
+    LaunchedEffect(vm.isSyncing, vm.isReadingDictionary) {
+        if (vm.isSyncing && !vm.isReadingDictionary) {
             snackbarHostState.showSnackbar(
                 AppSnackbarVisuals(AppMessage(vm.syncingStatus), duration = SnackbarDuration.Indefinite)
             )
