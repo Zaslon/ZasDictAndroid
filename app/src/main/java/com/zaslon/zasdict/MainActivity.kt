@@ -52,6 +52,7 @@ import com.zaslon.zasdict.ui.EditorScreen
 import com.zaslon.zasdict.ui.ExampleEditorScreen
 import com.zaslon.zasdict.ui.ExamplesScreen
 import com.zaslon.zasdict.ui.LegendScreen
+import com.zaslon.zasdict.ui.ReadingDictionaryDialog
 import com.zaslon.zasdict.ui.SearchScreen
 import com.zaslon.zasdict.ui.SettingsScreen
 import com.zaslon.zasdict.ui.ToolsScreen
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
             }
             ZasDictTheme(einkMode = vm.einkMode, themeMode = vm.themeMode, fontScale = vm.fontScale) {
                 ZasDictApp(vm)
+                ReadingDictionaryDialog(vm.isReadingDictionary)
             }
         }
     }
