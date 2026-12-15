@@ -65,8 +65,8 @@ fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
 }
 
 /**
- * 固定配置ボタンのある画面。Scaffold の snackbarHost に渡すと通知がボタンの上に積まれて画面の中ほどまで上がるため、
- * 本文の上に重ねて下端に揃え、右側をボタンの幅と余白の分だけ空けて横に並べる。
+ * 固定配置ボタンのある画面。通知は本文の上に重ねて下端に揃え、固定配置ボタンと重ならないよう、
+ * ボタンの高さと余白の分だけ上に出す。横幅は画面いっぱいに使う。
  */
 @Composable
 fun FabSnackbarBox(state: SnackbarHostState, content: @Composable () -> Unit) {
@@ -79,8 +79,8 @@ fun FabSnackbarBox(state: SnackbarHostState, content: @Composable () -> Unit) {
                 .windowInsetsPadding(
                     ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
-                // Scaffold が固定配置ボタンに付ける右の余白 16dp と、ボタンの幅 56dp
-                .padding(end = 16.dp + 56.dp)
+                // Scaffold が固定配置ボタンに付ける下の余白 16dp と、ボタンの高さ 56dp
+                .padding(bottom = 16.dp + 56.dp)
         )
     }
 }
