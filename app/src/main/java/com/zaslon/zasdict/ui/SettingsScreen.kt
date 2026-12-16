@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.zaslon.zasdict.ui.theme.ZasTheme
@@ -384,21 +385,31 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // 文字の大きさ
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("文字の大きさ", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "倍率: ${(vm.fontScale * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Slider(
-                        value = vm.fontScale,
-                        onValueChange = { vm.updateFontScale(it) },
-                        valueRange = Prefs.FONT_SCALE_MIN..Prefs.FONT_SCALE_MAX,
-                        // 10% 刻み
-                        steps = 9,
-                        modifier = Modifier.semantics { contentDescription = "文字の倍率" }
-                    )
-                }
+                ScaleSlider(
+                    title = "文字の大きさ",
+                    label = { "本文 ${it.roundToInt()}px" },
+                    value = vm.fontScale * Prefs.BODY_SIZE,
+                    range = Prefs.BODY_SIZE_MIN.toFloat()..Prefs.BODY_SIZE_MAX.toFloat(),
+                    stepCount = (Prefs.BODY_SIZE_MAX - Prefs.BODY_SIZE_MIN) / Prefs.BODY_SIZE_STEP,
+                    onValueChange = { vm.updateFontScale(it.roundToInt().toFloat() / Prefs.BODY_SIZE) }
+                )
+            }
+
+            // ----------------------------------------------------------
+            // UI 倍率
+            // ----------------------------------------------------------
+            ZasCard(modifier = Modifier.fillMaxWidth()) {
+                ScaleSlider(
+                    title = "UI倍率",
+                    description = "文字・余白・ボタン・アイコンをまとめて拡大・縮小します",
+                    label = { "${(it * 100).roundToInt()}%" },
+                    value = vm.uiScale,
+                    range = Prefs.UI_SCALE_MIN..Prefs.UI_SCALE_MAX,
+                    stepCount = ((Prefs.UI_SCALE_MAX - Prefs.UI_SCALE_MIN) / Prefs.UI_SCALE_STEP).roundToInt(),
+                    // つまみを動かすたびに画面全体の大きさが変わると、指の下でつまみが逃げるため、離したときに反映する
+                    applyOnRelease = true,
+                    onValueChange = { vm.updateUiScale(it) }
+                )
             }
 
             // ----------------------------------------------------------
@@ -534,12 +545,15 @@ private fun <T> RadioGroup(
 ) {
     val z = ZasTheme.colors
     val fill = if (enabled) MaterialTheme.colorScheme.primary else z.disabled
-    // 選択中の行は、接する外枠と区切り線を塗りで覆う。Modifier.border は中身より前に描かれて覆えないため、
-    // 外枠を中身の後ろに描き、行を枠の太さだけ内側に置く。角は外側の clip で切るため、行は四角く広げてよい。
+    val background = MaterialTheme.colorScheme.background
+    // 選択中の行は、接する外枠と区切り線を塗りで覆うため、外枠を中身の後ろに描き、行を枠の太さだけ内側に置く。
+    // 角では曲線が枠の太さより内側に入るため、選択していない行が四角い背景を塗ると角の枠が隠れる。
+    // 背景は枠より先にここで角の形に塗り、選択していない行は塗らない。選択中の塗りは外側の clip で角の形に切る。
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ZasShape.control)
+            .background(background)
             .drawBehind {
                 drawOutline(
                     ZasShape.control.createOutline(size, layoutDirection, this),
@@ -563,7 +577,7 @@ private fun <T> RadioGroup(
                         if (isSel) Modifier.drawBehind {
                             val b = RADIO_BORDER.toPx()
                             drawRect(fill, topLeft = Offset(-b, -b), size = Size(size.width + b * 2, size.height + b * 2))
-                        } else Modifier.background(MaterialTheme.colorScheme.background)
+                        } else Modifier
                     )
                     .selectable(
                         selected = isSel,
@@ -589,6 +603,50 @@ private fun <T> RadioGroup(
 }
 
 private val RADIO_BORDER = 1.dp
+
+/**
+ * 選択肢の決まった倍率のスライダー。読み上げでは倍率でなく、表示と同じ値の言葉を伝える。
+ * stepCount は端から端までの区間の数。
+ */
+@Composable
+private fun ScaleSlider(
+    title: String,
+    label: (Float) -> String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    stepCount: Int,
+    onValueChange: (Float) -> Unit,
+    description: String? = null,
+    applyOnRelease: Boolean = false
+) {
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val shown = if (applyOnRelease) dragging ?: value else value
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (description != null) {
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(label(shown), style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = shown,
+            onValueChange = { if (applyOnRelease) dragging = it else onValueChange(it) },
+            onValueChangeFinished = {
+                dragging?.let(onValueChange)
+                dragging = null
+            },
+            valueRange = range,
+            steps = stepCount - 1,
+            modifier = Modifier.semantics {
+                contentDescription = title
+                stateDescription = label(shown)
+            }
+        )
+    }
+}
 
 /**
  * 説明付きのチェックボックス。文字の部分を押しても切り替わるよう、行全体を押せるようにする。

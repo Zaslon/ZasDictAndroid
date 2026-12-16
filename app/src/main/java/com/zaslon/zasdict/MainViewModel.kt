@@ -232,6 +232,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 環境設定
     var fontScale by mutableStateOf(prefs.fontScale)
         private set
+    var uiScale by mutableStateOf(prefs.uiScale)
+        private set
     var autoSave by mutableStateOf(prefs.autoSave)
         private set
     var useIdyerFont by mutableStateOf(prefs.idyerFont)
@@ -2205,6 +2207,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val clamped = scale.coerceIn(Prefs.FONT_SCALE_MIN, Prefs.FONT_SCALE_MAX)
         fontScale = clamped
         prefs.fontScale = clamped
+    }
+
+    fun updateUiScale(scale: Float) {
+        val clamped = scale.coerceIn(Prefs.UI_SCALE_MIN, Prefs.UI_SCALE_MAX)
+        uiScale = clamped
+        prefs.uiScale = clamped
     }
 
     fun updateThemeMode(mode: ThemeMode) {
