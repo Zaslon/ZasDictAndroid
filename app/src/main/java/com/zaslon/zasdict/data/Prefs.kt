@@ -18,12 +18,17 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString("last_dictionary", value).apply()
 
     /**
-     * 文字の倍率。見出し語だけでなく UI の全ての文字に掛かる。
-     * 以前は 0.8 から選べたため、範囲外の保存値は読むときに範囲へ収める。
+     * 文字の大きさ（font-scale）。見出し語だけでなく UI の全ての文字に掛かる。
+     * 範囲を変えても古い保存値が残るため、読むときに範囲へ収める。
      */
     var fontScale: Float
         get() = sp.getFloat("font_scale", 1.0f).coerceIn(FONT_SCALE_MIN, FONT_SCALE_MAX)
         set(value) = sp.edit().putFloat("font_scale", value).apply()
+
+    /** UI 倍率（ui-scale）。文字、余白、操作要素、アイコンをまとめて拡大・縮小する。 */
+    var uiScale: Float
+        get() = sp.getFloat("ui_scale", 1.0f).coerceIn(UI_SCALE_MIN, UI_SCALE_MAX)
+        set(value) = sp.edit().putFloat("ui_scale", value).apply()
 
     /** 配色（端末の設定に従う／ライト／ダーク） */
     var themeMode: ThemeMode
@@ -231,8 +236,17 @@ class Prefs(context: Context) {
                      else sp.edit().putString("zpdic_api_key", value).apply()
 
     companion object {
-        // デザインシステムの規則で、文字の倍率は 100%〜200% とする
-        const val FONT_SCALE_MIN = 1.0f
-        const val FONT_SCALE_MAX = 2.0f
+        // 範囲と選択肢は ZasDesignSystem tokens.md「表示の設定」に従う。
+        // 1.0 未満は画面に並ぶ量を増やしたいユーザが自ら選ぶためのもので、デザインは 1.0 で行う。
+        /** 倍率 1.0 のときの本文の大きさ。文字の大きさの選択肢は、倍率でなく本文の大きさで示す。 */
+        const val BODY_SIZE = 16
+        const val BODY_SIZE_MIN = 10
+        const val BODY_SIZE_MAX = 32
+        const val BODY_SIZE_STEP = 2
+        const val FONT_SCALE_MIN = BODY_SIZE_MIN.toFloat() / BODY_SIZE
+        const val FONT_SCALE_MAX = BODY_SIZE_MAX.toFloat() / BODY_SIZE
+        const val UI_SCALE_MIN = 0.75f
+        const val UI_SCALE_MAX = 2.0f
+        const val UI_SCALE_STEP = 0.25f
     }
 }

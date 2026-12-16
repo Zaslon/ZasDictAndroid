@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose { }
             }
-            ZasDictTheme(einkMode = vm.einkMode, themeMode = vm.themeMode, fontScale = vm.fontScale) {
+            ZasDictTheme(einkMode = vm.einkMode, themeMode = vm.themeMode, fontScale = vm.fontScale, uiScale = vm.uiScale) {
                 ZasDictApp(vm)
                 ReadingDictionaryDialog(vm.isReadingDictionary)
             }

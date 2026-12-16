@@ -302,8 +302,10 @@ private val MaterialShapes = Shapes(
 fun ZasDictTheme(
     einkMode: Boolean = false,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** 文字の倍率（ui-scale）。sp で指定した全ての文字に掛かる。 */
+    /** 文字の大きさ（font-scale）。sp で指定した全ての文字に掛かる。 */
     fontScale: Float = 1f,
+    /** UI 倍率（ui-scale）。dp と sp の両方に掛かるため、文字・余白・寸法・角丸・アイコンがそろって比例する。 */
+    uiScale: Float = 1f,
     content: @Composable () -> Unit
 ) {
     val colorScheme: ColorScheme
@@ -317,8 +319,9 @@ fun ZasDictTheme(
     CompositionLocalProvider(
         LocalEinkMode provides einkMode,
         LocalZasColors provides zasColors,
-        // OS の文字サイズの設定に、アプリの倍率を重ねる
-        LocalDensity provides Density(density.density, density.fontScale * fontScale)
+        // OS の表示サイズ・文字サイズの設定に、アプリの倍率を重ねる。sp は density と fontScale の積で px になるため、
+        // ui-scale を density に掛ければ文字にも掛かり、fontScale には font-scale だけを掛ける。
+        LocalDensity provides Density(density.density * uiScale, density.fontScale * fontScale)
     ) {
         val themed: @Composable () -> Unit = {
             MaterialTheme(
