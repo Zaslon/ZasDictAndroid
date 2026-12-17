@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.zaslon.zasdict.ui.theme.ZasTheme
 import com.zaslon.zasdict.MainViewModel
+import com.zaslon.zasdict.R
+import com.zaslon.zasdict.Routes
+import androidx.compose.ui.res.painterResource
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.data.DictionaryStore
 import com.zaslon.zasdict.domain.MarkdownParser
@@ -65,7 +68,7 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
     }
 
     val legend = remember(vm.fileName, vm.wordCount, vm.hasUnsavedChanges) {
-        MarkdownParser.parse(legendSource(vm.store.root.opt("legend")))
+        MarkdownParser.parse(legendSource(vm.store.legend()))
     }
 
     Scaffold(
@@ -75,6 +78,14 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
                 title = { Text("凡例") },
                 navigationIcon = {
                     BackButton(onClick = { navController.popBackStack() })
+                },
+                actions = {
+                    // 辞書を開いていないと書き戻す先が無いので編集させない。
+                    if (vm.store.isLoaded) {
+                        IconButton(onClick = { navController.navigate(Routes.LEGEND_EDITOR) }) {
+                            Icon(painterResource(R.drawable.edit), contentDescription = "凡例を編集")
+                        }
+                    }
                 }
             )
         }
@@ -129,10 +140,14 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
  * legend を Markdown ソースにする。文字列でない legend は、構造を潰さずに読めるよう整形済み JSON を
  * コードブロックとして見せる（ZasDictWin も文字列以外は整形 JSON のまま表示する）。
  */
-private fun legendSource(legend: Any?): String = when (legend) {
-    null, JSONObject.NULL -> ""
+private fun legendSource(legend: Any?): String =
+    if (legend == null || legend is String) legend as String? ?: "" else "```\n" + legendEditSource(legend) + "\n```"
+
+/** 編集欄に出す中身。構造化 JSON は整形して JSON のまま編集させる（保存時に JSON として書き戻す）。 */
+fun legendEditSource(legend: Any?): String = when (legend) {
+    null -> ""
     is String -> legend
-    is JSONObject -> "```\n" + legend.toString(2) + "\n```"
-    is JSONArray -> "```\n" + legend.toString(2) + "\n```"
+    is JSONObject -> legend.toString(2)
+    is JSONArray -> legend.toString(2)
     else -> legend.toString()
 }

@@ -34,7 +34,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.File
 
 // ----------------------------------------------------------------------
@@ -2268,6 +2270,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------
     // 辞書依存設定
     // ------------------------------------------------------------------
+
+    /**
+     * 凡例を書き換える。legend が無い・文字列なら Markdown 文字列として書き、構造化 JSON なら JSON として書き戻す
+     * （構造化された legend を文字列に潰すと、読む側のツールが解釈できなくなる）。
+     * 書けなかったときは理由を返す。
+     */
+    fun updateLegend(text: String): String? {
+        if (!store.isLoaded) return "先に辞書ファイルを開いてください。"
+        val value: Any = when (store.legend()) {
+            null, is String -> text
+            else -> try {
+                val tokener = JSONTokener(text)
+                // nextValue は引用符の無い語も文字列として受け付けるので、型と末尾の余りを自分で確かめる。
+                tokener.nextValue().also {
+                    if (it !is JSONObject && it !is JSONArray) return "JSON のオブジェクトか配列を入力してください。"
+                    if (tokener.nextClean() != '\u0000') return "JSON の後ろに余分な文字があります。"
+                }
+            } catch (e: JSONException) {
+                return "JSON として読めません: ${e.message}"
+            }
+        }
+        store.setLegend(value)
+        refreshAfterDataChange()
+        post("凡例を更新しました")
+        return null
+    }
 
     fun updateDictionarySettings(punctuations: List<String>, ignoredPattern: String) {
         if (!store.isLoaded) {

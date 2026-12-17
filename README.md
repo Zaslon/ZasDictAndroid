@@ -16,7 +16,7 @@ Kotlin + Jetpack Compose 製。モバイル向けに**画面分割を行わず�
 | 関係の対照関係（RECIPROCAL_MAP）自動登録 | 追加・削除とも相手側に自動同期、見出し語変更時の参照formも更新 |
 | 更新履歴（<辞書名>_changelog.csv） | 既定ではアプリ内部に辞書ごとのCSVとして保持（SAFでは隣接ファイルを自動作成できないため）。手動配置した「辞書名_changelog.csv」を更新履歴画面から一度選択して連携すると、以後は辞書の保存（自動上書き保存を含む）と連動してそのCSVへ自動追記される。CSVエクスポートも可能 |
 | ツール: 変換（kaiomom）/ IPA（ipa） | ツール画面のタブ（変換ロジックを忠実移植） |
-| 凡例（legend） | 辞書 JSON の `legend`（Markdown）を描画する凡例画面＋辞書統計 |
+| 凡例（legend） | 辞書 JSON の `legend`（Markdown）を描画・編集する凡例画面＋辞書統計 |
 | 環境設定（表示/自動保存/Heksa） | 文字の大きさ・UI倍率・自動上書き保存・Heksa（イジェール文字フォント取込） |
 | 辞書依存設定（punctuations / ignoredPattern） | 同等の編集画面（ignoredPattern は前方/後方一致検索に反映） |
 | 未保存変更のタイトル「*」表示 | 同様に実装 |
