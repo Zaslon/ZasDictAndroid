@@ -2,11 +2,11 @@ package com.zaslon.zasdict.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.Divider
@@ -27,13 +27,18 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.zaslon.zasdict.ui.theme.ZasTheme
 import com.zaslon.zasdict.MainViewModel
+import com.zaslon.zasdict.R
+import com.zaslon.zasdict.Routes
+import androidx.compose.ui.res.painterResource
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.data.DictionaryStore
-import com.zaslon.zasdict.domain.Const
+import com.zaslon.zasdict.domain.MarkdownParser
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 凡例画面（legend.py の LegendViewerWidget に相当）。
- * 品詞・関係の一覧と、現在の辞書の統計（品詞別語数・タグ別語数）を表示する。
+ * 辞書 JSON の legend（Markdown 文字列）と、現在の辞書の統計（品詞別語数・タグ別語数）を表示する。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +67,10 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
         Pair(posCount, tagCount)
     }
 
+    val legend = remember(vm.fileName, vm.wordCount, vm.hasUnsavedChanges) {
+        MarkdownParser.parse(legendSource(vm.store.legend()))
+    }
+
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
         topBar = {
@@ -69,6 +78,14 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
                 title = { Text("凡例") },
                 navigationIcon = {
                     BackButton(onClick = { navController.popBackStack() })
+                },
+                actions = {
+                    // 辞書を開いていないと書き戻す先が無いので編集させない。
+                    if (vm.store.isLoaded) {
+                        IconButton(onClick = { navController.navigate(Routes.LEGEND_EDITOR) }) {
+                            Icon(painterResource(R.drawable.edit), contentDescription = "凡例を編集")
+                        }
+                    }
                 }
             )
         }
@@ -82,30 +99,15 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("品詞", style = MaterialTheme.typography.titleMedium, color = ZasTheme.colors.accent)
-                    Const.VALID_POS.forEach { pos ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            Text(pos, fontWeight = FontWeight.Medium, modifier = Modifier.padding(end = 8.dp))
-                            Text(
-                                Const.POS_DESCRIPTIONS[pos] ?: "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("関係と対照関係", style = MaterialTheme.typography.titleMedium, color = ZasTheme.colors.accent)
-                    Const.VALID_RELATIONS.forEach { rel ->
-                        val reciprocal = Const.RECIPROCAL_MAP[rel] ?: rel
+                Column(modifier = Modifier.padding(12.dp)) {
+                    if (legend.isEmpty()) {
                         Text(
-                            if (rel == reciprocal) rel else "$rel ↔ $reciprocal",
-                            style = MaterialTheme.typography.bodyMedium
+                            "この辞書には凡例がありません。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
+                        SelectionContainer { MarkdownView(legend) }
                     }
                 }
             }
@@ -132,4 +134,20 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
             }
         }
     }
+}
+
+/**
+ * legend を Markdown ソースにする。文字列でない legend は、構造を潰さずに読めるよう整形済み JSON を
+ * コードブロックとして見せる（ZasDictWin も文字列以外は整形 JSON のまま表示する）。
+ */
+private fun legendSource(legend: Any?): String =
+    if (legend == null || legend is String) legend as String? ?: "" else "```\n" + legendEditSource(legend) + "\n```"
+
+/** 編集欄に出す中身。構造化 JSON は整形して JSON のまま編集させる（保存時に JSON として書き戻す）。 */
+fun legendEditSource(legend: Any?): String = when (legend) {
+    null -> ""
+    is String -> legend
+    is JSONObject -> legend.toString(2)
+    is JSONArray -> legend.toString(2)
+    else -> legend.toString()
 }

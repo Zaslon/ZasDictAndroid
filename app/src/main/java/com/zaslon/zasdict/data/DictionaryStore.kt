@@ -174,6 +174,17 @@ class DictionaryStore {
         zpdic.put("ignoredPattern", ignoredPattern)
     }
 
+    // ------------------------------------------------------------------
+    // legend（凡例）
+    // ------------------------------------------------------------------
+
+    /** legend の生の値。通常は Markdown 文字列だが、他ツールが構造化 JSON を入れている辞書もある。無ければ null。 */
+    fun legend(): Any? = root.opt("legend")?.takeIf { it != JSONObject.NULL }
+
+    fun setLegend(value: Any) {
+        root.put("legend", value)
+    }
+
     companion object {
         // ------------------------------------------------------------------
         // 単語(JSONObject)アクセサ

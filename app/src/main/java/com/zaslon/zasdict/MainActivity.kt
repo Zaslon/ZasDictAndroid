@@ -51,6 +51,7 @@ import com.zaslon.zasdict.ui.DictionarySettingsScreen
 import com.zaslon.zasdict.ui.EditorScreen
 import com.zaslon.zasdict.ui.ExampleEditorScreen
 import com.zaslon.zasdict.ui.ExamplesScreen
+import com.zaslon.zasdict.ui.LegendEditorScreen
 import com.zaslon.zasdict.ui.LegendScreen
 import com.zaslon.zasdict.ui.ReadingDictionaryDialog
 import com.zaslon.zasdict.ui.SearchScreen
@@ -69,6 +70,7 @@ object Routes {
     const val EDITOR = "editor"
     const val TOOLS = "tools/{tab}"
     const val LEGEND = "legend"
+    const val LEGEND_EDITOR = "legendEditor"
     const val CHANGELOG = "changelog"
     const val SETTINGS = "settings"
     const val DICT_SETTINGS = "dictSettings"
@@ -241,6 +243,9 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
         }
         composable(Routes.LEGEND) {
             LegendScreen(vm, navController, snackbarHostState)
+        }
+        composable(Routes.LEGEND_EDITOR) {
+            LegendEditorScreen(vm, navController, snackbarHostState)
         }
         composable(Routes.CHANGELOG) {
             ChangelogScreen(vm, navController, snackbarHostState)

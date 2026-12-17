@@ -550,6 +550,8 @@ fun VersionDialog(onDismiss: () -> Unit) {
                         "本アプリはデジタル庁が作成したものではありません。" +
                         "アイコンは Material Symbols（Google、Apache License 2.0）を元に、" +
                         "色を変更できるよう加工して使用しています。" +
+                        "凡例の Markdown 解析は markdown-it、markdown-it-cjk-friendly、mdurl、" +
+                        "get-east-asian-width（いずれも MIT License）を Kotlin に移植したものです。" +
                         "ライセンス文はアプリに同梱しています。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
