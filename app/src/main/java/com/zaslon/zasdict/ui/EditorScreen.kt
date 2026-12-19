@@ -53,7 +53,7 @@ import com.zaslon.zasdict.DraftVariation
 import com.zaslon.zasdict.EditorDraft
 import com.zaslon.zasdict.MainViewModel
 import com.zaslon.zasdict.domain.Const
-import com.zaslon.zasdict.domain.LegendTag
+import com.zaslon.zasdict.domain.TagChoice
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.ui.theme.einkFocusFrame
 
@@ -94,7 +94,7 @@ fun EditorScreen(
 
     var showRelationPicker by remember { mutableStateOf<Int?>(null) } // 編集対象 relation index
 
-    val vocabulary = remember { vm.legendVocabulary() }
+    val choices = remember { vm.editChoices() }
     val posTitles = remember { vm.posTitles() }
 
     val einkMode = LocalEinkMode.current
@@ -210,10 +210,10 @@ fun EditorScreen(
                             onValueChange = { translations[index] = t.copy(title = it) },
                             modifier = Modifier.width(140.dp)
                         )
-                        // 凡例にタグの一覧が無い辞書では付ける入口を出さない（既に付いているタグは下に出す）
-                        if (vocabulary.translationTags.isNotEmpty()) {
+                        // タグの一覧が無い辞書では付ける入口を出さない（既に付いているタグは下に出す）
+                        if (choices.translationTags.isNotEmpty()) {
                             TagAddDropdown(
-                                options = vocabulary.translationTags.filter { it.name !in t.tags },
+                                options = choices.translationTags.filter { it.name !in t.tags },
                                 onPick = { translations[index] = t.copy(tags = t.tags + it.name) },
                                 modifier = Modifier.weight(1f)
                             )
@@ -468,7 +468,7 @@ private fun PosDropdown(
 /** 選ぶとタグを付けて欄を空に戻すので、この欄はいつも「付ける」入口のまま。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TagAddDropdown(options: List<LegendTag>, onPick: (LegendTag) -> Unit, modifier: Modifier = Modifier) {
+private fun TagAddDropdown(options: List<TagChoice>, onPick: (TagChoice) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,

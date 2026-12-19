@@ -1,5 +1,7 @@
 package com.zaslon.zasdict.data
 
+import com.zaslon.zasdict.domain.EditChoices
+import com.zaslon.zasdict.domain.TagChoice
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -172,6 +174,39 @@ class DictionaryStore {
         val zpdic = root.optJSONObject("zpdicOnline") ?: JSONObject().also { root.put("zpdicOnline", it) }
         zpdic.put("punctuations", JSONArray(punctuations))
         zpdic.put("ignoredPattern", ignoredPattern)
+    }
+
+    // ------------------------------------------------------------------
+    // zasDict（編集画面の選択肢）
+    // ------------------------------------------------------------------
+
+    fun getEditChoices(): EditChoices {
+        val z = root.optJSONObject(EditChoices.KEY) ?: return EditChoices.EMPTY
+        val pos = z.optJSONArray(EditChoices.POS_KEY)?.let { a ->
+            (0 until a.length()).mapNotNull { a.optString(it, "").trim().takeIf(String::isNotEmpty) }.distinct()
+        } ?: emptyList()
+        val tags = mutableListOf<TagChoice>()
+        z.optJSONArray(EditChoices.TAGS_KEY)?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val name = o.optString("name", "").trim()
+                if (name.isEmpty() || tags.any { it.name == name }) continue
+                tags.add(TagChoice(name, o.optString("meaning", "").trim()))
+            }
+        }
+        return EditChoices(pos, tags)
+    }
+
+    /** 空の一覧はキーごと外す。zasDict の中に他のキーがあれば残す。 */
+    fun setEditChoices(choices: EditChoices) {
+        val z = root.optJSONObject(EditChoices.KEY) ?: JSONObject()
+        if (choices.partsOfSpeech.isEmpty()) z.remove(EditChoices.POS_KEY)
+        else z.put(EditChoices.POS_KEY, JSONArray(choices.partsOfSpeech))
+        if (choices.translationTags.isEmpty()) z.remove(EditChoices.TAGS_KEY)
+        else z.put(EditChoices.TAGS_KEY, JSONArray(choices.translationTags.map {
+            JSONObject().put("name", it.name).put("meaning", it.meaning)
+        }))
+        if (z.length() == 0) root.remove(EditChoices.KEY) else root.put(EditChoices.KEY, z)
     }
 
     // ------------------------------------------------------------------
