@@ -133,7 +133,9 @@ private fun EditorDraft.toJson(): JSONObject = JSONObject()
     .put("originalId", originalId ?: JSONObject.NULL)
     .put("form", form)
     .put("pronunciation", pronunciation)
-    .put("translations", JSONArray(translations.map { JSONObject().put("title", it.title).put("forms", it.forms) }))
+    .put("translations", JSONArray(translations.map {
+        JSONObject().put("title", it.title).put("forms", it.forms).put("tags", JSONArray(it.tags))
+    }))
     .put("contents", JSONArray(contents.map { JSONObject().put("title", it.title).put("text", it.text) }))
     .put("relations", JSONArray(relations.map {
         JSONObject().put("title", it.title).put("targetId", it.targetId).put("targetForm", it.targetForm)
@@ -145,7 +147,10 @@ private fun JSONObject.toEditorDraft(): EditorDraft = EditorDraft(
     originalId = if (isNull("originalId")) null else getInt("originalId"),
     form = optString("form"),
     pronunciation = optString("pronunciation"),
-    translations = objects("translations").map { DraftTranslation(it.optString("title"), it.optString("forms")) },
+    translations = objects("translations").map {
+        val tags = it.optJSONArray("tags")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList()
+        DraftTranslation(it.optString("title"), it.optString("forms"), tags)
+    },
     contents = objects("contents").map { DraftContent(it.optString("title"), it.optString("text")) },
     relations = objects("relations").map {
         DraftRelation(it.optString("title"), it.optInt("targetId", -1), it.optString("targetForm"))

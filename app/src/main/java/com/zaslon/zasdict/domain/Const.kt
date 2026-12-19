@@ -10,7 +10,7 @@ object Const {
     val SEARCH_MODES = listOf("前方", "部分", "後方", "完全")
     val SEARCH_SCOPES = listOf("見出し語・訳語", "全文")
 
-    /** 品詞の選択肢（バリデーション用） */
+    /** 品詞の選択肢。辞書の凡例に品詞の見出しがあればそちらを使い、ここは凡例に品詞が無い辞書でだけ使う（[LegendVocabulary]）。 */
     val VALID_POS = listOf(
         "名詞",        // 通常名詞・複合名詞
         "代名詞",      // 私、あなた、彼など

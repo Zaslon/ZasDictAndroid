@@ -25,6 +25,8 @@ import com.zaslon.zasdict.data.SearchEngine
 import com.zaslon.zasdict.data.StorageMode
 import com.zaslon.zasdict.data.ZpdicApiClient
 import com.zaslon.zasdict.domain.Const
+import com.zaslon.zasdict.domain.LegendVocabulary
+import com.zaslon.zasdict.domain.TranslationTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -43,7 +45,12 @@ import java.io.File
 // エディタ用ドラフト
 // ----------------------------------------------------------------------
 
-data class DraftTranslation(val title: String = "名詞", val forms: String = "")
+/** [tags] は最初の訳語の先頭に【】で書くタグを分けたもの（[TranslationTags]）。[forms] には含まない。 */
+data class DraftTranslation(val title: String = "名詞", val forms: String = "", val tags: List<String> = emptyList()) {
+    /** 訳語もタグも無い行は保存時に捨てるので、品詞を問わない。 */
+    fun lacksPos(posTitles: List<String>): Boolean =
+        title.trim() !in posTitles && (tags.isNotEmpty() || forms.split(",", "、").any { it.isNotBlank() })
+}
 data class DraftContent(val title: String = "", val text: String = "")
 data class DraftRelation(val title: String = "関連", val targetId: Int = -1, val targetForm: String = "")
 data class DraftVariation(val title: String = "", val form: String = "")
@@ -1734,7 +1741,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editorDraft = EditorDraft(
             originalId = null,
             form = initialForm.trim(),
-            translations = listOf(DraftTranslation())
+            translations = listOf(newTranslation())
         )
     }
 
@@ -1755,7 +1762,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             form = DictionaryStore.formOf(word),
             pronunciation = pron,
             translations = DictionaryStore.translationsOf(word).map { (title, forms) ->
-                DraftTranslation(title, forms.joinToString(", "))
+                val (tags, rest) = TranslationTags.split(forms)
+                DraftTranslation(title, rest.joinToString(", "), tags)
             },
             contents = DictionaryStore.contentsOf(word)
                 .filter { it.first != Const.PRONUNCIATION_TITLE }
@@ -1767,6 +1775,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             variations = DictionaryStore.variationsOf(word).map { DraftVariation(it.first, it.second) }
         )
     }
+
+    /** JSON で書かれた凡例からは読まない（見出しや表の形が決まっていない）。 */
+    fun legendVocabulary(): LegendVocabulary = LegendVocabulary.parse(store.legend() as? String)
+
+    /** 訳語の品詞の選択肢。凡例に品詞が無い辞書では既定の一覧。 */
+    fun posTitles(): List<String> = legendVocabulary().partsOfSpeech.ifEmpty { Const.VALID_POS }
+
+    /** 選択肢に名詞が無い辞書では品詞を空で始め、保存時の品詞チェックで選ばせる。 */
+    fun newTranslation(): DraftTranslation = DraftTranslation(title = if ("名詞" in posTitles()) "名詞" else "")
 
     fun discardDraft() = clearEditorDraft()
 
@@ -1806,6 +1823,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             postFailure("見出し語を入力してください。")
             return false
         }
+        val posTitles = posTitles()
+        if (draft.translations.any { it.lacksPos(posTitles) }) {
+            postFailure("訳語の品詞を選んでください（各訳語で品詞を 1 つ選びます）。")
+            return false
+        }
 
         val isNew = draft.originalId == null
         val id = draft.originalId ?: (store.maxId() + 1)
@@ -1825,7 +1847,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         val translationsArr = JSONArray()
         for (t in draft.translations) {
-            val forms = t.forms.split(",", "、").map { it.trim() }.filter { it.isNotEmpty() }
+            val forms = TranslationTags.join(t.tags, t.forms.split(",", "、").map { it.trim() }.filter { it.isNotEmpty() })
             if (forms.isEmpty()) continue
             translationsArr.put(
                 JSONObject().put("title", t.title).put("forms", JSONArray(forms))

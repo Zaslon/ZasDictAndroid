@@ -5,6 +5,8 @@ import com.zaslon.zasdict.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -46,11 +49,11 @@ import androidx.navigation.NavController
 import com.zaslon.zasdict.ui.theme.ZasTheme
 import com.zaslon.zasdict.DraftContent
 import com.zaslon.zasdict.DraftRelation
-import com.zaslon.zasdict.DraftTranslation
 import com.zaslon.zasdict.DraftVariation
 import com.zaslon.zasdict.EditorDraft
 import com.zaslon.zasdict.MainViewModel
 import com.zaslon.zasdict.domain.Const
+import com.zaslon.zasdict.domain.LegendTag
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.ui.theme.einkFocusFrame
 
@@ -58,7 +61,7 @@ import com.zaslon.zasdict.ui.theme.einkFocusFrame
  * 単語編集画面（editor.py の EntryEditorDialog に相当）。
  * 新規登録・編集・複製を1画面で扱う。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(
     vm: MainViewModel,
@@ -90,6 +93,9 @@ fun EditorScreen(
     val variations = remember { draft.variations.toMutableStateList() }
 
     var showRelationPicker by remember { mutableStateOf<Int?>(null) } // 編集対象 relation index
+
+    val vocabulary = remember { vm.legendVocabulary() }
+    val posTitles = remember { vm.posTitles() }
 
     val einkMode = LocalEinkMode.current
 
@@ -123,6 +129,7 @@ fun EditorScreen(
 
     // 保存を押すまでは空欄を咎めない。開いた直後から赤くすると、まだ入力していないだけなのに失敗に見える。
     var showFormError by remember { mutableStateOf(false) }
+    var showPosError by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
@@ -140,6 +147,7 @@ fun EditorScreen(
                 },
                 actions = {
                     IconButton(onClick = {
+                        showPosError = true
                         if (form.isBlank()) {
                             showFormError = true
                         } else if (vm.commitDraft(buildDraft())) {
@@ -186,30 +194,73 @@ fun EditorScreen(
             // ----------------------------------------------------------
             SectionHeader("訳語")
             translations.forEachIndexed { index, t ->
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    PosDropdown(
-                        value = t.title,
-                        onValueChange = { translations[index] = t.copy(title = it) },
-                        modifier = Modifier.width(140.dp)
-                    )
-                    OutlinedTextField(
-                        colors = zasTextFieldColors(),
-                        value = t.forms,
-                        onValueChange = { translations[index] = t.copy(forms = it) },
-                        label = { Text("訳語（,区切り）") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                    IconButton(onClick = { translations.removeAt(index) }) {
-                        Icon(painterResource(R.drawable.delete), contentDescription = "訳語を削除")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PosDropdown(
+                            value = t.title,
+                            options = posTitles,
+                            isError = showPosError && t.lacksPos(posTitles),
+                            onValueChange = { translations[index] = t.copy(title = it) },
+                            modifier = Modifier.width(140.dp)
+                        )
+                        // 凡例にタグの一覧が無い辞書では付ける入口を出さない（既に付いているタグは下に出す）
+                        if (vocabulary.translationTags.isNotEmpty()) {
+                            TagAddDropdown(
+                                options = vocabulary.translationTags.filter { it.name !in t.tags },
+                                onPick = { translations[index] = t.copy(tags = t.tags + it.name) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (t.tags.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            t.tags.forEach { tag ->
+                                InputChip(
+                                    selected = false,
+                                    onClick = {},
+                                    label = { Text(tag) },
+                                    trailingIcon = {
+                                        Icon(
+                                            painterResource(R.drawable.close),
+                                            contentDescription = "タグ「${tag}」を外す",
+                                            modifier = Modifier.clickable { translations[index] = t.copy(tags = t.tags - tag) }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            colors = zasTextFieldColors(),
+                            value = t.forms,
+                            onValueChange = { translations[index] = t.copy(forms = it) },
+                            label = { Text("訳語（,区切り）") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        IconButton(onClick = { translations.removeAt(index) }) {
+                            Icon(painterResource(R.drawable.delete), contentDescription = "訳語を削除")
+                        }
                     }
                 }
             }
-            ZasOutlinedButton(onClick = { translations.add(DraftTranslation()) }) {
+            ZasOutlinedButton(onClick = { translations.add(vm.newTranslation()) }) {
                 Icon(painterResource(R.drawable.add), contentDescription = null)
                 Text("訳語を追加")
             }
@@ -384,7 +435,13 @@ private fun SectionHeader(text: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PosDropdown(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun PosDropdown(
+    value: String,
+    options: List<String>,
+    isError: Boolean,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
         OutlinedTextField(
@@ -393,14 +450,46 @@ private fun PosDropdown(value: String, onValueChange: (String) -> Unit, modifier
             onValueChange = { },
             readOnly = true,
             label = { Text("品詞") },
+            isError = isError,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor()
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
-            Const.VALID_POS.forEach { pos ->
+            options.forEach { pos ->
                 DropdownMenuItem(
                     text = { Text(pos) },
                     onClick = { onValueChange(pos); expanded = false }
+                )
+            }
+        }
+    }
+}
+
+/** 選ぶとタグを付けて欄を空に戻すので、この欄はいつも「付ける」入口のまま。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TagAddDropdown(options: List<LegendTag>, onPick: (LegendTag) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it && options.isNotEmpty() },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            colors = zasTextFieldColors(),
+            value = "",
+            onValueChange = { },
+            readOnly = true,
+            enabled = options.isNotEmpty(),
+            label = { Text("タグを付ける") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.menuAnchor()
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
+            options.forEach { tag ->
+                DropdownMenuItem(
+                    text = { Text(tag.label) },
+                    onClick = { onPick(tag); expanded = false }
                 )
             }
         }
