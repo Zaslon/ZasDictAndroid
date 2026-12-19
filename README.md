@@ -17,6 +17,7 @@ Kotlin + Jetpack Compose 製。モバイル向けに**画面分割を行わず�
 | 更新履歴（<辞書名>_changelog.csv） | 既定ではアプリ内部に辞書ごとのCSVとして保持（SAFでは隣接ファイルを自動作成できないため）。手動配置した「辞書名_changelog.csv」を更新履歴画面から一度選択して連携すると、以後は辞書の保存（自動上書き保存を含む）と連動してそのCSVへ自動追記される。CSVエクスポートも可能 |
 | ツール: 変換（kaiomom）/ IPA（ipa） | ツール画面のタブ（変換ロジックを忠実移植） |
 | 凡例（legend） | 辞書 JSON の `legend`（Markdown）を描画・編集する凡例画面＋辞書統計 |
+| 訳語の品詞と【】タグ | 編集画面のプルダウンで選ぶ。選択肢は凡例から読む（品詞は「## 品詞」の下の「###」見出し、タグは先頭列が「タグ」の表の行）。凡例に品詞が無い辞書では既定の品詞一覧を使う。訳語かタグがある行の品詞が選択肢に無いと保存しない。タグは最初の訳語の先頭に付けた順で【】として保存する |
 | 環境設定（表示/自動保存/Heksa） | 文字の大きさ・UI倍率・自動上書き保存・Heksa（イジェール文字フォント取込） |
 | 辞書依存設定（punctuations / ignoredPattern） | 同等の編集画面（ignoredPattern は前方/後方一致検索に反映） |
 | 未保存変更のタイトル「*」表示 | 同様に実装 |
@@ -29,14 +30,16 @@ OTM-JSON のロード→セーブでは JSONObject をそのまま保持する�
 1. Android Studio（Ladybug 以降推奨）で本フォルダを「Open」する
 2. Gradle Sync 完了後、実機またはエミュレータで Run
    - minSdk 26（Android 8.0）/ targetSdk 35
+   - Run の既定のビルドバリアントは `localRelease`（release と同じ設定をデバッグ鍵で署名したもの。
+     debug より動作が滑らか）。ブレークポイントを使うときだけ Build Variants パネルで `debug` に切り替える
 
 コマンドラインの場合（Gradle 8.9 / JDK 17）:
 
 ```
-gradle assembleDebug
+gradle assembleLocalRelease
 ```
 
-生成物: `app/build/outputs/apk/debug/app-debug.apk`
+生成物: `app/build/outputs/apk/localRelease/app-localRelease.apk`
 
 ## バージョニング規則
 

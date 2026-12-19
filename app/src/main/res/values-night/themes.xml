@@ -4,5 +4,4 @@
     <style name="Theme.ZasDict" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/zas_background_dark</item>
     </style>
-    <color name="zas_background_dark">#FF181818</color>
 </resources>
