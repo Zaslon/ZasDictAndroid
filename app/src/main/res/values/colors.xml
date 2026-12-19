@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- values-night の起動背景で使う。修飾子付きフォルダだけに置くと release の lint（MissingDefaultResource）で止まる。 -->
+    <color name="zas_background_dark">#FF181818</color>
+</resources>

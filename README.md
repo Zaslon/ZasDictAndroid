@@ -30,14 +30,16 @@ OTM-JSON のロード→セーブでは JSONObject をそのまま保持する�
 1. Android Studio（Ladybug 以降推奨）で本フォルダを「Open」する
 2. Gradle Sync 完了後、実機またはエミュレータで Run
    - minSdk 26（Android 8.0）/ targetSdk 35
+   - Run の既定のビルドバリアントは `localRelease`（release と同じ設定をデバッグ鍵で署名したもの。
+     debug より動作が滑らか）。ブレークポイントを使うときだけ Build Variants パネルで `debug` に切り替える
 
 コマンドラインの場合（Gradle 8.9 / JDK 17）:
 
 ```
-gradle assembleDebug
+gradle assembleLocalRelease
 ```
 
-生成物: `app/build/outputs/apk/debug/app-debug.apk`
+生成物: `app/build/outputs/apk/localRelease/app-localRelease.apk`
 
 ## バージョニング規則
 

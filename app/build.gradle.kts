@@ -25,6 +25,16 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // Android Studio の Run 用。debug は debuggable のため ART の最適化と
+        // Compose のベースラインプロファイルが効かず、スクロール等がカクつく。
+        // release と同じ設定にデバッグ鍵（~/.android/debug.keystore）で署名するだけなので
+        // リポジトリに鍵は置かない。applicationId は debug と同じなのでデータは共有される。
+        create("localRelease") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDefault = true
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
