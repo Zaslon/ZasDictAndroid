@@ -25,7 +25,7 @@ import com.zaslon.zasdict.data.SearchEngine
 import com.zaslon.zasdict.data.StorageMode
 import com.zaslon.zasdict.data.ZpdicApiClient
 import com.zaslon.zasdict.domain.Const
-import com.zaslon.zasdict.domain.LegendVocabulary
+import com.zaslon.zasdict.domain.EditChoices
 import com.zaslon.zasdict.domain.TranslationTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1776,11 +1776,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** JSON で書かれた凡例からは読まない（見出しや表の形が決まっていない）。 */
-    fun legendVocabulary(): LegendVocabulary = LegendVocabulary.parse(store.legend() as? String)
+    fun editChoices(): EditChoices = store.getEditChoices()
 
-    /** 訳語の品詞の選択肢。凡例に品詞が無い辞書では既定の一覧。 */
-    fun posTitles(): List<String> = legendVocabulary().partsOfSpeech.ifEmpty { Const.VALID_POS }
+    /** 訳語の品詞の選択肢。辞書に品詞の一覧が無ければ既定の一覧。 */
+    fun posTitles(): List<String> = editChoices().partsOfSpeech.ifEmpty { Const.VALID_POS }
 
     /** 選択肢に名詞が無い辞書では品詞を空で始め、保存時の品詞チェックで選ばせる。 */
     fun newTranslation(): DraftTranslation = DraftTranslation(title = if ("名詞" in posTitles()) "名詞" else "")
@@ -2319,20 +2318,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    fun updateDictionarySettings(punctuations: List<String>, ignoredPattern: String) {
+    /** 失敗したときは何も書き込まずに false を返す（画面を閉じずに直させる）。 */
+    fun updateDictionarySettings(punctuations: List<String>, ignoredPattern: String, posText: String, tagText: String): Boolean {
         if (!store.isLoaded) {
             postFailure("先に辞書ファイルを開いてください。")
-            return
+            return false
         }
         if (ignoredPattern.isNotEmpty()) {
             try { Regex(ignoredPattern) } catch (e: Exception) {
                 postFailure("無視パターンが正しい正規表現ではありません: ${e.message}")
-                return
+                return false
             }
         }
+        val choices = when (val r = EditChoices.parse(posText, tagText)) {
+            is EditChoices.Result.Invalid -> { postFailure(r.message); return false }
+            is EditChoices.Result.Ok -> r.choices
+        }
         store.setZpdicSettings(punctuations, ignoredPattern)
+        // 変えていなければ触らない。書き直すと、zasDict の無い辞書に空の入れ物が増えるなどの差分が出る。
+        if (choices != store.getEditChoices()) store.setEditChoices(choices)
         refreshAfterDataChange()
         post("設定を更新しました（区切り文字: ${punctuations.joinToString("")} / 無視パターン: ${ignoredPattern.ifEmpty { "(なし)" }}）")
+        return true
     }
 
     // ------------------------------------------------------------------

@@ -4,35 +4,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class LegendVocabularyTest {
-
-    private val legend = """
-        # 凡例
-        ## 品詞
-        ### 名詞
-        物体や概念を示す語。
-        ### 接中辞
-        ## 訳語
-        | タグ | 意味 |
-        | --- | --- |
-        | 音 | 音楽 |
-        | 俗 | 俗語、口語 |
-        | 挨拶 | 挨拶 |
-        ### 【前置】
-        品詞の見出しではない。
-    """.trimIndent()
+class EditChoicesTest {
 
     @Test
-    fun legendSuppliesPartsOfSpeechAndTags() {
-        val v = LegendVocabulary.parse(legend)
-        assertEquals(listOf("名詞", "接中辞"), v.partsOfSpeech)
-        assertEquals(listOf("音 — 音楽", "俗 — 俗語、口語", "挨拶"), v.translationTags.map { it.label })
+    fun linesSupplyPartsOfSpeechAndTags() {
+        val r = EditChoices.parse("名詞\n\n 疑問名詞 \n名詞", "音=音楽\n俗 = 俗語、口語\n挨拶\n音=重複は捨てる\n式=a=b")
+        val v = (r as EditChoices.Result.Ok).choices
+        assertEquals(listOf("名詞", "疑問名詞"), v.partsOfSpeech)
+        assertEquals(listOf("音 — 音楽", "俗 — 俗語、口語", "挨拶", "式 — a=b"), v.translationTags.map { it.label })
     }
 
     @Test
-    fun legendWithoutTheSections_isEmpty() {
-        assertEquals(LegendVocabulary.EMPTY, LegendVocabulary.parse("# 凡例\n本文だけ"))
-        assertEquals(LegendVocabulary.EMPTY, LegendVocabulary.parse(null))
+    fun textRoundTripsThroughParse() {
+        val v = EditChoices(listOf("名詞", "代名詞"), listOf(TagChoice("音", "音楽"), TagChoice("挨拶", "")))
+        assertEquals(EditChoices.Result.Ok(v), EditChoices.parse(v.posText, v.tagText))
+    }
+
+    @Test
+    fun emptyText_isEmpty() {
+        assertEquals(EditChoices.Result.Ok(EditChoices.EMPTY), EditChoices.parse(" \n", ""))
+    }
+
+    @Test
+    fun tagNameThatCannotBeReadBack_isRejected() {
+        assertTrue(EditChoices.parse("", "【音】=音楽") is EditChoices.Result.Invalid)
+        assertTrue(EditChoices.parse("", "=音楽") is EditChoices.Result.Invalid)
     }
 
     @Test

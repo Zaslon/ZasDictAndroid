@@ -29,7 +29,7 @@ import com.zaslon.zasdict.ui.theme.LocalEinkMode
 
 /**
  * 辞書依存設定画面（DictionarySettingsDialog に相当）。
- * zpdicOnline セクションの punctuations / ignoredPattern を編集する。
+ * zpdicOnline セクションの punctuations / ignoredPattern と、編集画面の品詞・タグの選択肢（zasDict）を編集する。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,6 +47,9 @@ fun DictionarySettingsScreen(vm: MainViewModel, navController: NavController, sn
     val initialIgnoredPattern = remember { vm.store.getIgnoredPattern() }
     var punctuations by remember { mutableStateOf(initialPunctuations) }
     var ignoredPattern by remember { mutableStateOf(initialIgnoredPattern) }
+    val initialChoices = remember { vm.editChoices() }
+    var posText by remember { mutableStateOf(initialChoices.posText) }
+    var tagText by remember { mutableStateOf(initialChoices.tagText) }
 
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbarHostState) },
@@ -55,7 +58,8 @@ fun DictionarySettingsScreen(vm: MainViewModel, navController: NavController, sn
                 title = { Text("辞書依存設定") },
                 navigationIcon = {
                     EditorCloseButton(
-                        hasChanges = punctuations != initialPunctuations || ignoredPattern != initialIgnoredPattern,
+                        hasChanges = punctuations != initialPunctuations || ignoredPattern != initialIgnoredPattern ||
+                            posText != initialChoices.posText || tagText != initialChoices.tagText,
                         subject = "辞書依存設定",
                         commitLabel = "適用"
                     ) { navController.popBackStack() }
@@ -98,13 +102,35 @@ fun DictionarySettingsScreen(vm: MainViewModel, navController: NavController, sn
                 modifier = Modifier.fillMaxWidth()
             )
 
+            OutlinedTextField(
+                colors = zasTextFieldColors(),
+                value = posText,
+                onValueChange = { posText = it },
+                label = { Text("品詞の選択肢（1行に1つ）") },
+                supportingText = { Text("編集画面の品詞のプルダウンに出す。空なら既定の品詞一覧を使う") },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                colors = zasTextFieldColors(),
+                value = tagText,
+                onValueChange = { tagText = it },
+                label = { Text("訳語タグの選択肢（1行に「名前=意味」）") },
+                supportingText = { Text("例: 音=音楽 → 訳語に【音】を付けられる。意味は省略可。空ならタグを付ける欄を出さない") },
+                minLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             ZasButton(
                 onClick = {
-                    vm.updateDictionarySettings(
+                    val ok = vm.updateDictionarySettings(
                         punctuations = punctuations.map { it.toString() },
-                        ignoredPattern = ignoredPattern
+                        ignoredPattern = ignoredPattern,
+                        posText = posText,
+                        tagText = tagText
                     )
-                    navController.popBackStack()
+                    if (ok) navController.popBackStack()
                 },
                 enabled = vm.store.isLoaded,
                 modifier = Modifier.padding(top = 8.dp)
