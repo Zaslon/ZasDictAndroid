@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -33,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,9 +43,13 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -55,7 +62,6 @@ import com.zaslon.zasdict.EditorDraft
 import com.zaslon.zasdict.MainViewModel
 import com.zaslon.zasdict.domain.Const
 import com.zaslon.zasdict.domain.SpecialPron
-import com.zaslon.zasdict.domain.TagChoice
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.ui.theme.einkFocusFrame
 
@@ -204,18 +210,23 @@ fun EditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                     ) {
-                        PosDropdown(
+                        EditorDropdown(
+                            label = "品詞",
                             value = t.title,
                             options = posTitles,
                             isError = showPosError && t.lacksPos(posTitles),
-                            onValueChange = { translations[index] = t.copy(title = it) },
+                            onPick = { translations[index] = t.copy(title = it) },
                             modifier = Modifier.width(140.dp)
                         )
                         // タグの一覧が無い辞書では付ける入口を出さない（既に付いているタグは下に出す）
                         if (choices.translationTags.isNotEmpty()) {
-                            TagAddDropdown(
+                            // 選ぶとタグを付けて欄を空に戻すので、この欄はいつも「付ける」入口のまま
+                            EditorDropdown(
+                                label = "タグを付ける",
+                                value = "",
                                 options = choices.translationTags.filter { it.name !in t.tags },
                                 onPick = { translations[index] = t.copy(tags = t.tags + it.name) },
+                                optionLabel = { it.label },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -322,10 +333,11 @@ fun EditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) {
-                    RelationDropdown(
+                    EditorDropdown(
+                        label = "関係",
                         value = r.title,
                         options = vocabulary.relationTitles,
-                        onValueChange = { relations[index] = r.copy(title = it) },
+                        onPick = { relations[index] = r.copy(title = it) },
                         modifier = Modifier.width(130.dp)
                     )
                     // 入力欄は自分でタップを受けてしまうため enabled = false で外側の clickable に渡す。
@@ -437,91 +449,68 @@ private fun SectionHeader(text: String) {
     )
 }
 
+/**
+ * 選択肢から 1 つ選ぶ欄。メニューは欄の幅を下限に、一番長い選択肢が 1 行で入る幅まで画面内で広げる。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PosDropdown(
+private fun <T> EditorDropdown(
+    label: String,
     value: String,
-    options: List<String>,
-    isError: Boolean,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    options: List<T>,
+    onPick: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    optionLabel: (T) -> String = { it.toString() }
 ) {
     var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
+    var fieldWidth by remember { mutableIntStateOf(0) }
+    val textMeasurer = rememberTextMeasurer()
+    val itemStyle = LocalTextStyle.current.merge(MaterialTheme.typography.labelLarge)
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it && options.isNotEmpty() },
+        modifier = modifier.onSizeChanged { fieldWidth = it.width }
+    ) {
         OutlinedTextField(
             colors = zasTextFieldColors(),
             value = value,
             onValueChange = { },
             readOnly = true,
-            label = { Text("品詞") },
+            enabled = options.isNotEmpty(),
+            label = { Text(label) },
             isError = isError,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor()
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
-            options.forEach { pos ->
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            matchTextFieldWidth = false,
+            modifier = Modifier
+                // DropdownMenuItem は自分の希望幅を 280dp で頭打ちにするため、メニューの内容任せでは長い選択肢が折り返す。
+                // ポップアップの中では LocalDensity が UI 倍率を含まない値に戻ることがあるので、layout の density で測る。
+                .layout { measurable, constraints ->
+                    val longest = options.maxOfOrNull {
+                        textMeasurer.measure(optionLabel(it), itemStyle, softWrap = false, density = this).size.width
+                    } ?: 0
+                    val needed = longest + 2 * MenuItemHorizontalPadding.roundToPx()
+                    val width = constraints.constrainWidth(maxOf(fieldWidth, needed))
+                    val placeable = measurable.measure(constraints.copy(minWidth = width))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .einkFocusFrame()
+        ) {
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(pos) },
-                    onClick = { onValueChange(pos); expanded = false }
+                    text = { Text(optionLabel(option)) },
+                    onClick = { onPick(option); expanded = false },
+                    contentPadding = PaddingValues(horizontal = MenuItemHorizontalPadding)
                 )
             }
         }
     }
 }
 
-/** 選ぶとタグを付けて欄を空に戻すので、この欄はいつも「付ける」入口のまま。 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TagAddDropdown(options: List<TagChoice>, onPick: (TagChoice) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it && options.isNotEmpty() },
-        modifier = modifier
-    ) {
-        OutlinedTextField(
-            colors = zasTextFieldColors(),
-            value = "",
-            onValueChange = { },
-            readOnly = true,
-            enabled = options.isNotEmpty(),
-            label = { Text("タグを付ける") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor()
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
-            options.forEach { tag ->
-                DropdownMenuItem(
-                    text = { Text(tag.label) },
-                    onClick = { onPick(tag); expanded = false }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RelationDropdown(value: String, options: List<String>, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            colors = zasTextFieldColors(),
-            value = value,
-            onValueChange = { },
-            readOnly = true,
-            label = { Text("関係") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor()
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
-            options.forEach { rel ->
-                DropdownMenuItem(
-                    text = { Text(rel) },
-                    onClick = { onValueChange(rel); expanded = false }
-                )
-            }
-        }
-    }
-}
+private val MenuItemHorizontalPadding = 12.dp
 
