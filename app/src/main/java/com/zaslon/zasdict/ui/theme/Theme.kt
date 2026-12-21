@@ -15,12 +15,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -30,6 +34,28 @@ import androidx.compose.ui.unit.sp
 
 /** E-inkモード（デザインシステムの高コントラストモード）が有効かどうかを各画面へ伝える */
 val LocalEinkMode = staticCompositionLocalOf { false }
+
+/** 密度が「詰める」かどうか。余白（[ZasSpace]）と文字スタイルの行高を詰める。 */
+val LocalCompactDensity = staticCompositionLocalOf { false }
+
+/**
+ * 余白のトークン（tokens.md「余白」）。「詰める」では半分にする。
+ * 4 未満の値は枠線を重ねる等の継ぎ目の調整で、変えると線がずれるため [of] でも変えない。
+ * 操作要素の最小の大きさ（48dp 等）は密度で変えないので、ここを通さず dp で書く。
+ */
+object ZasSpace {
+    val s4: Dp @Composable @ReadOnlyComposable get() = of(4)
+    val s8: Dp @Composable @ReadOnlyComposable get() = of(8)
+    val s12: Dp @Composable @ReadOnlyComposable get() = of(12)
+    val s16: Dp @Composable @ReadOnlyComposable get() = of(16)
+    val s24: Dp @Composable @ReadOnlyComposable get() = of(24)
+    val s32: Dp @Composable @ReadOnlyComposable get() = of(32)
+    val s64: Dp @Composable @ReadOnlyComposable get() = of(64)
+
+    @Composable
+    @ReadOnlyComposable
+    fun of(value: Int): Dp = if (LocalCompactDensity.current && value >= 4) (value / 2f).dp else value.dp
+}
 
 /** アプリの配色の選び方。ライト・ダークを端末の設定と別に切り替えられるようにする。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -241,6 +267,47 @@ private val EinkZasColors = with(Palette) {
     )
 }
 
+/** 高コントラストモードの地を黒、図を白とする組。配色がダークのときに使う。 */
+private val EinkDarkColors = with(Palette) {
+    darkColorScheme(
+        primary = white, onPrimary = black,
+        primaryContainer = white, onPrimaryContainer = black,
+        secondary = white, onSecondary = black,
+        secondaryContainer = white, onSecondaryContainer = black,
+        tertiary = white, onTertiary = black,
+        tertiaryContainer = black, onTertiaryContainer = white,
+        background = black, onBackground = white,
+        surface = black, onSurface = white,
+        surfaceVariant = black, onSurfaceVariant = white,
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = black, surfaceContainerLow = black,
+        surfaceContainer = black, surfaceContainerHigh = black, surfaceContainerHighest = black,
+        inverseSurface = white, inverseOnSurface = black, inversePrimary = black,
+        error = white, onError = black,
+        errorContainer = black, onErrorContainer = white,
+        outline = white, outlineVariant = white,
+        scrim = black
+    )
+}
+
+private val EinkDarkZasColors = with(Palette) {
+    ZasColors(
+        textSecondary = white, border = white, divider = white,
+        accent = white, buttonText = white, buttonBorder = white,
+        inputBackground = black, inputBorder = white,
+        disabled = gray536, onDisabled = black, disabledText = gray536,
+        destructive = white, onDestructive = black, errorText = white,
+        selectedBackground = white, onSelectedBackground = black,
+        inverseBackground = white, inverseText = black, inverseAction = black,
+        // 白地の組と同じく、下部アプリ通知は反転面（白地に黒）で、失敗の通知だけ地に戻して（黒地に白）区別する。
+        statusbarText = white,
+        statusbarHighlight = white, statusbarSuccess = white,
+        statusbarWarning = white, statusbarError = black,
+        notificationInfo = black, notificationSuccess = black,
+        notificationWarning = black, notificationError = white,
+    )
+}
+
 val LocalZasColors = staticCompositionLocalOf { LightZasColors }
 
 object ZasTheme {
@@ -249,38 +316,44 @@ object ZasTheme {
 }
 
 // 14 未満は使わない（tokens.md「文字スタイル」）。Material の既定は 11〜12 の段階を含むため、全段階を置き換える。
-private fun style(size: Int, lineHeight: Float, letterSpacing: Float, bold: Boolean) = TextStyle(
+// 行高は密度ごとに定め、サイズ・字間・太さは密度によらない。
+private fun style(size: Int, lineHeight: Float, compactLineHeight: Float, letterSpacing: Float, bold: Boolean, compact: Boolean, font: FontFamily?) = TextStyle(
     fontSize = size.sp,
-    lineHeight = (size * lineHeight).sp,
+    lineHeight = (size * if (compact) compactLineHeight else lineHeight).sp,
     letterSpacing = letterSpacing.em,
-    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+    fontFamily = font
 )
 
-private val display = style(48, 1.4f, 0f, bold = false)
-private val heading1 = style(28, 1.5f, 0.01f, bold = true)
-private val heading2 = style(20, 1.5f, 0.02f, bold = true)
-private val heading3 = style(18, 1.6f, 0.02f, bold = true)
-private val body = style(16, 1.7f, 0.02f, bold = false)
-private val small = style(14, 1.3f, 0f, bold = false)
-
-private val ZasTypography = Typography(
-    displayLarge = display,
-    displayMedium = display,
-    displaySmall = display,
-    headlineLarge = heading1,
-    headlineMedium = heading1,
-    headlineSmall = heading2,
-    titleLarge = heading2,
-    titleMedium = heading3,
-    titleSmall = style(16, 1.5f, 0.02f, bold = true),
-    bodyLarge = body,
-    bodyMedium = body,
-    bodySmall = small,
-    // text-oneline（ボタン等）。行高 1.0 では日本語の上下が詰まり、欄の高さの計算にも余裕が無いため 1.3 とする。
-    labelLarge = style(16, 1.3f, 0.02f, bold = false),
-    labelMedium = small,
-    labelSmall = small,
-)
+private fun zasTypography(compact: Boolean, font: FontFamily?): Typography {
+    fun st(size: Int, lh: Float, clh: Float, ls: Float, bold: Boolean) = style(size, lh, clh, ls, bold, compact, font)
+    // text-display は font-display の書体で、書体の設定では変えない（tokens.md「表示の設定」）。
+    val display = style(48, 1.4f, 1.3f, 0f, bold = false, compact = compact, font = null)
+    val heading1 = st(28, 1.5f, 1.4f, 0.01f, bold = true)
+    val heading2 = st(20, 1.5f, 1.4f, 0.02f, bold = true)
+    val heading3 = st(18, 1.6f, 1.4f, 0.02f, bold = true)
+    val body = st(16, 1.7f, 1.5f, 0.02f, bold = false)
+    val small = st(14, 1.3f, 1.2f, 0f, bold = false)
+    return Typography(
+        displayLarge = display,
+        displayMedium = display,
+        displaySmall = display,
+        headlineLarge = heading1,
+        headlineMedium = heading1,
+        headlineSmall = heading2,
+        titleLarge = heading2,
+        titleMedium = heading3,
+        titleSmall = st(16, 1.5f, 1.4f, 0.02f, bold = true),
+        bodyLarge = body,
+        bodyMedium = body,
+        bodySmall = small,
+        // text-oneline（ボタン等）。行高 1.0 では日本語の上下が詰まり、欄の高さの計算にも余裕が無いため 1.3 とする。
+        // 詰めても 1.3 のままにする。ボタンの高さは最小の大きさで決まり、行高を詰めても並ぶ量は増えない。
+        labelLarge = st(16, 1.3f, 1.3f, 0.02f, bold = false),
+        labelMedium = small,
+        labelSmall = small,
+    )
+}
 
 /** 角の丸みのトークン。Material の部品には既定の形をテーマの Shapes から取らないものがあるため、shape 引数でも渡す。 */
 object ZasShape {
@@ -306,18 +379,27 @@ fun ZasDictTheme(
     fontScale: Float = 1f,
     /** UI 倍率（ui-scale）。dp と sp の両方に掛かるため、文字・余白・寸法・角丸・アイコンがそろって比例する。 */
     uiScale: Float = 1f,
+    /** 密度「詰める」。 */
+    compactDensity: Boolean = false,
+    /** 本文と UI の書体。null は端末の標準書体。 */
+    uiFont: FontFamily? = null,
     content: @Composable () -> Unit
 ) {
     val colorScheme: ColorScheme
     val zasColors: ZasColors
+    // 高コントラストモードの地の色は配色で決める（ライトなら白、ダークなら黒）。
+    val dark = isDarkTheme(themeMode)
     when {
+        einkMode && dark -> { colorScheme = EinkDarkColors; zasColors = EinkDarkZasColors }
         einkMode -> { colorScheme = EinkColors; zasColors = EinkZasColors }
-        isDarkTheme(einkMode, themeMode) -> { colorScheme = DarkColors; zasColors = DarkZasColors }
+        dark -> { colorScheme = DarkColors; zasColors = DarkZasColors }
         else -> { colorScheme = LightColors; zasColors = LightZasColors }
     }
+    val typography = remember(compactDensity, uiFont) { zasTypography(compactDensity, uiFont) }
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalEinkMode provides einkMode,
+        LocalCompactDensity provides compactDensity,
         LocalZasColors provides zasColors,
         // OS の表示サイズ・文字サイズの設定に、アプリの倍率を重ねる。sp は density と fontScale の積で px になるため、
         // ui-scale を density に掛ければ文字にも掛かり、fontScale には font-scale だけを掛ける。
@@ -326,7 +408,7 @@ fun ZasDictTheme(
         val themed: @Composable () -> Unit = {
             MaterialTheme(
                 colorScheme = colorScheme,
-                typography = ZasTypography,
+                typography = typography,
                 shapes = MaterialShapes,
                 content = content
             )
@@ -343,8 +425,7 @@ fun ZasDictTheme(
 }
 
 @Composable
-fun isDarkTheme(einkMode: Boolean, themeMode: ThemeMode): Boolean = when {
-    einkMode -> false
+fun isDarkTheme(themeMode: ThemeMode): Boolean = when {
     themeMode == ThemeMode.LIGHT -> false
     themeMode == ThemeMode.DARK -> true
     else -> isSystemInDarkTheme()

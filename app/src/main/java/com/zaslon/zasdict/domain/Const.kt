@@ -46,6 +46,9 @@ object Const {
 
     const val PRONUNCIATION_TITLE = "発音記号"
 
+    /** 語源を書く内容欄の title。この欄だけは記法を読んで、イジェール語の部分を Heksa で描く（[Etymology]）。 */
+    const val ETYMOLOGY_TITLE = "語源"
+
     /** 内容欄の種類（エディタで上から順に追加ボタンとして表示。各項目は1つまで） */
     val CONTENT_TYPES = listOf("語法", "文化", "用例", "語源")
 

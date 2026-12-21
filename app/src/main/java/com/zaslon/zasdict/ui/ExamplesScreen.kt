@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -135,7 +136,7 @@ fun ExamplesScreen(
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = ZasSpace.s16, vertical = ZasSpace.s8)
                 )
 
                 if (filtered.isEmpty()) {
@@ -144,7 +145,7 @@ fun ExamplesScreen(
                                else "一致する例文がありません。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(ZasSpace.s16)
                     )
                 } else {
                     LazyColumn(
@@ -194,7 +195,7 @@ private fun ExampleListItem(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = ZasSpace.s16, vertical = ZasSpace.of(10)),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
@@ -326,8 +327,8 @@ fun ExampleEditorScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)
         ) {
             if (!isNew) {
                 Text(
@@ -383,8 +384,8 @@ fun ExampleEditorScreen(
             if (linkedWords.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(ZasSpace.of(6)),
+                    verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)
                 ) {
                     linkedWords.forEachIndexed { index, (_, form) ->
                         InputChip(
@@ -459,7 +460,7 @@ fun ExampleEditorScreen(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedTextField(
@@ -493,7 +494,7 @@ fun ExampleEditorScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(64.dp))
+            Spacer(modifier = Modifier.height(ZasSpace.s64))
         }
     }
 

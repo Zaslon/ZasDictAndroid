@@ -48,6 +48,7 @@ import com.zaslon.zasdict.ui.ChangelogScreen
 import com.zaslon.zasdict.ui.DialogTitle
 import com.zaslon.zasdict.ui.DetailScreen
 import com.zaslon.zasdict.ui.DictionarySettingsScreen
+import com.zaslon.zasdict.ui.EditVocabularyScreen
 import com.zaslon.zasdict.ui.EditorScreen
 import com.zaslon.zasdict.ui.ExampleEditorScreen
 import com.zaslon.zasdict.ui.ExamplesScreen
@@ -58,6 +59,7 @@ import com.zaslon.zasdict.ui.SearchScreen
 import com.zaslon.zasdict.ui.SettingsScreen
 import com.zaslon.zasdict.ui.ToolsScreen
 import com.zaslon.zasdict.ui.VolumeKeyScroller
+import com.zaslon.zasdict.ui.ZasDestructiveButton
 import com.zaslon.zasdict.ui.ZasTextButton
 import com.zaslon.zasdict.ui.theme.ZasDictTheme
 import com.zaslon.zasdict.ui.theme.ZasTheme
@@ -74,6 +76,7 @@ object Routes {
     const val CHANGELOG = "changelog"
     const val SETTINGS = "settings"
     const val DICT_SETTINGS = "dictSettings"
+    const val VOCABULARY = "vocabulary"
     const val EXAMPLES = "examples"
     const val EXAMPLE_EDITOR = "exampleEditor"
 
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 if (launchedFresh) vm.discardStashedDrafts()
             }
-            val dark = isDarkTheme(vm.einkMode, vm.themeMode)
+            val dark = isDarkTheme(vm.themeMode)
             // OS のステータスバー・ナビゲーションバーの文字の明暗を、アプリの配色に合わせる
             DisposableEffect(dark) {
                 enableEdgeToEdge(
@@ -102,7 +105,14 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose { }
             }
-            ZasDictTheme(einkMode = vm.einkMode, themeMode = vm.themeMode, fontScale = vm.fontScale, uiScale = vm.uiScale) {
+            ZasDictTheme(
+                einkMode = vm.einkMode,
+                themeMode = vm.themeMode,
+                fontScale = vm.fontScale,
+                uiScale = vm.uiScale,
+                compactDensity = vm.compactDensity,
+                uiFont = vm.uiFontFamily
+            ) {
                 ZasDictApp(vm)
                 ReadingDictionaryDialog(vm.isReadingDictionary)
             }
@@ -187,6 +197,26 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
         )
     }
 
+    vm.gitHubLoadPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { vm.cancelGitHubLoad() },
+            modifier = Modifier.einkFocusFrame(),
+            title = { DialogTitle("GitHubから読み込む") },
+            text = {
+                Text(
+                    "GitHubの内容で置き換えます。次のものは破棄されます。\n" +
+                        plan.discarded.joinToString("\n") { "・$it" }
+                )
+            },
+            confirmButton = {
+                ZasDestructiveButton(onClick = { vm.confirmGitHubLoad() }) { Text("破棄して読み込む") }
+            },
+            dismissButton = {
+                ZasTextButton(onClick = { vm.cancelGitHubLoad() }) { Text("キャンセル") }
+            }
+        )
+    }
+
     vm.errorNotice?.let { notice ->
         AlertDialog(
             onDismissRequest = { vm.dismissError() },
@@ -255,6 +285,9 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
         }
         composable(Routes.DICT_SETTINGS) {
             DictionarySettingsScreen(vm, navController, snackbarHostState)
+        }
+        composable(Routes.VOCABULARY) {
+            EditVocabularyScreen(vm, navController, snackbarHostState)
         }
         composable(Routes.EXAMPLES) {
             ExamplesScreen(vm, navController, snackbarHostState)

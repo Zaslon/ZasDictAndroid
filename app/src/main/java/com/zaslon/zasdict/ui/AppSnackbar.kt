@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,7 +81,7 @@ fun FabSnackbarBox(state: SnackbarHostState, content: @Composable () -> Unit) {
                     ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
                 // Scaffold が固定配置ボタンに付ける下の余白 16dp と、ボタンの高さ 56dp
-                .padding(bottom = 16.dp + 56.dp)
+                .padding(bottom = ZasSpace.s16 + 56.dp)
         )
     }
 }
@@ -109,7 +110,7 @@ private fun AppSnackbar(data: SnackbarData) {
 
         Snackbar(
             modifier = Modifier
-                .padding(12.dp)
+                .padding(ZasSpace.s12)
                 .border(1.dp, colors.border, shape),
             containerColor = if (highlighted) colors.statusbarError else colors.inverseBackground,
             contentColor = if (highlighted) colors.statusbarText else colors.inverseText,
@@ -123,7 +124,7 @@ private fun AppSnackbar(data: SnackbarData) {
             }
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(

@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,8 +73,8 @@ fun DictionarySettingsScreen(vm: MainViewModel, navController: NavController, sn
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s16)
         ) {
             if (!vm.store.isLoaded) {
                 Text(
@@ -133,7 +134,7 @@ fun DictionarySettingsScreen(vm: MainViewModel, navController: NavController, sn
                     if (ok) navController.popBackStack()
                 },
                 enabled = vm.store.isLoaded,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.padding(top = ZasSpace.s8)
             ) {
                 Text("適用")
             }

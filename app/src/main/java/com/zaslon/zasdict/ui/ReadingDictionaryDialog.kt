@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -42,9 +43,9 @@ fun ReadingDictionaryDialog(active: Boolean) {
         ) {
             Row(
                 Modifier
-                    .padding(24.dp)
+                    .padding(ZasSpace.s24)
                     .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZasSpace.s16),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 高コントラストモードではアニメーションを使わないため、回る印を出さず文だけで示す

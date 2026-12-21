@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,8 +111,8 @@ private fun DialectConvertTab(vm: MainViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(ZasSpace.s16),
+        verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)
     ) {
         OutlinedTextField(
             colors = zasTextFieldColors(),
@@ -138,7 +139,7 @@ private fun DialectConvertTab(vm: MainViewModel) {
 @Composable
 private fun ConvertResultCard(title: String, value: String) {
     ZasCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(ZasSpace.s12)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
@@ -174,8 +175,8 @@ private fun IpaConvertTab() {
         modifier = Modifier
             .fillMaxSize()
             .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(ZasSpace.s16),
+        verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)
     ) {
         OutlinedTextField(
             colors = zasTextFieldColors(),
