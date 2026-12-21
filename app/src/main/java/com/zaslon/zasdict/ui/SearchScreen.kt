@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -345,7 +346,7 @@ fun SearchScreen(
                     onValueChange = { vm.onSearchTextChanged(it) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .padding(horizontal = ZasSpace.s12, vertical = ZasSpace.s4)
                         .heightIn(min = minSearchFieldHeight),
                     placeholder = { Text("検索語を入力...", style = searchTextStyle) },
                     singleLine = true,
@@ -366,8 +367,8 @@ fun SearchScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = ZasSpace.s12, vertical = ZasSpace.s4),
+                    verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) {
                     SegmentedChoice(
                         options = Const.SEARCH_MODES,
@@ -405,7 +406,7 @@ fun SearchScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(ZasSpace.s24),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -435,7 +436,7 @@ fun SearchScreen(
                                         },
                                         onLongClick = { contextMenuFor = id }
                                     )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .padding(horizontal = ZasSpace.s16, vertical = ZasSpace.of(10))
                             ) {
                                 Text(
                                     text = display,
@@ -540,7 +541,7 @@ fun VersionDialog(onDismiss: () -> Unit) {
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)
             ) {
                 Text("ZasDict for Android", fontWeight = FontWeight.Bold)
                 Text("バージョン: ${BuildConfig.VERSION_NAME}")

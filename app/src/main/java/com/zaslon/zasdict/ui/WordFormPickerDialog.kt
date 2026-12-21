@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -73,7 +74,7 @@ fun WordFormPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(fontFamily = vm.headwordFontFamily)
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(ZasSpace.s8))
                 LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                     items(candidates) { word ->
                         val id = DictionaryStore.idOf(word)
@@ -82,7 +83,7 @@ fun WordFormPickerDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelected(id, form) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp)
+                                .padding(vertical = ZasSpace.s8, horizontal = ZasSpace.s4)
                         ) {
                             Text(form, fontFamily = vm.headwordFontFamily)
                             val tr = DictionaryStore.translationsOf(word).firstOrNull()

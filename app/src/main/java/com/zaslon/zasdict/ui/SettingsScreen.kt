@@ -57,10 +57,13 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.zaslon.zasdict.ui.theme.ZasTheme
 import com.zaslon.zasdict.MainViewModel
+import com.zaslon.zasdict.Routes
 import com.zaslon.zasdict.data.Prefs
+import com.zaslon.zasdict.data.SystemFontCatalog
 import com.zaslon.zasdict.data.StorageMode
 import com.zaslon.zasdict.ui.theme.ThemeMode
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import kotlin.math.roundToInt
 
 /**
@@ -110,15 +113,15 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
                     if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState)
                     else it.verticalScroll(scrollState)
                 }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s16)
         ) {
 
             // ----------------------------------------------------------
             // ストレージモード
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                     Text("ストレージモード", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "辞書ファイルの読み書き先を選択します。クラウドモードでは変更はローカルに保存され、手動でクラウドに同期します。",
@@ -143,7 +146,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // ----------------------------------------------------------
             if (vm.storageMode == StorageMode.DROPBOX) {
                 ZasCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                         Text("Dropbox 連携設定", style = MaterialTheme.typography.titleSmall)
 
                         if (vm.dropboxConnected) {
@@ -202,7 +205,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // ----------------------------------------------------------
             if (vm.storageMode == StorageMode.GITHUB) {
                 ZasCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                         Text("GitHub 連携設定", style = MaterialTheme.typography.titleSmall)
 
                         if (vm.githubConnected) {
@@ -290,7 +293,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // ----------------------------------------------------------
             if (vm.storageMode == StorageMode.BOX) {
                 ZasCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                         Text("Box 連携設定", style = MaterialTheme.typography.titleSmall)
 
                         if (vm.boxConnected) {
@@ -357,12 +360,11 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // 配色
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                     Text("配色", style = MaterialTheme.typography.titleSmall)
-                    // E-inkモードの間は白黒に固定されるため選べない。隠すと選択肢の存在が分からなくなるので、無効にして理由を示す。
                     if (vm.einkMode) {
                         Text(
-                            "E-inkモードの間は白黒で表示します。",
+                            "E-inkモードの間は白黒で表示します。ライトでは白地に黒、ダークでは黒地に白で描きます。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -375,8 +377,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
                     RadioGroup(
                         options = themeOptions,
                         selected = vm.themeMode,
-                        onSelect = { vm.updateThemeMode(it) },
-                        enabled = !vm.einkMode
+                        onSelect = { vm.updateThemeMode(it) }
                     )
                 }
             }
@@ -413,15 +414,62 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             }
 
             // ----------------------------------------------------------
+            // 密度
+            // ----------------------------------------------------------
+            ZasCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
+                    Text("密度", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "「詰める」は文字の大きさを変えずに、余白と行の間を詰めます",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    RadioGroup(
+                        options = listOf(false to "標準", true to "詰める"),
+                        selected = vm.compactDensity,
+                        onSelect = { vm.updateCompactDensity(it) }
+                    )
+                }
+            }
+
+            // ----------------------------------------------------------
+            // 書体
+            // ----------------------------------------------------------
+            ZasCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
+                    Text("書体", style = MaterialTheme.typography.titleSmall)
+                    val fonts = remember { SystemFontCatalog.list() }
+                    Text(
+                        if (SystemFontCatalog.isSupported)
+                            "本文と UI の書体を、端末に入っている日本語の書体から選びます。選んだ書体に無い字は標準の書体で表示します"
+                        else "書体の一覧は Android 10 以降で選べます。この端末では標準の書体で表示します",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    // 保存した書体が端末の更新等で一覧から消えていても、選んでいることが分かるよう選択肢に残す
+                    val saved = vm.uiFontKey
+                    val options = listOf<Pair<String?, String>>(null to "端末の標準書体") +
+                        fonts.map { it.key to it.label } +
+                        (if (saved != null && fonts.none { it.key == saved }) listOf(saved to "見つからない書体（標準の書体で表示中）") else emptyList())
+                    RadioGroup(
+                        options = options,
+                        selected = saved,
+                        onSelect = { vm.updateUiFontKey(it) },
+                        enabled = SystemFontCatalog.isSupported
+                    )
+                }
+            }
+
+            // ----------------------------------------------------------
             // E-inkモード
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
                 CheckboxRow(
                     title = "E-inkモードを有効にする",
-                    description = "アニメーション・影・リップル効果を排除し、白黒の高コントラスト表示にします（電子ペーパー端末向け）",
+                    description = "アニメーション・影・リップル効果を排除し、白黒の高コントラスト表示にします（電子ペーパー端末向け）。地の色は配色で選びます",
                     checked = vm.einkMode,
                     onCheckedChange = { vm.updateEinkMode(it) },
-                    contentPadding = PaddingValues(16.dp)
+                    contentPadding = PaddingValues(ZasSpace.s16)
                 )
             }
 
@@ -439,15 +487,32 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
                     },
                     checked = vm.autoSave,
                     onCheckedChange = { vm.updateAutoSave(it) },
-                    contentPadding = PaddingValues(16.dp)
+                    contentPadding = PaddingValues(ZasSpace.s16)
                 )
+            }
+
+            // ----------------------------------------------------------
+            // 関係と内容欄
+            // ----------------------------------------------------------
+            ZasCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
+                    Text("関係と内容欄", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "編集画面の関係の選択肢と相手側に入れる関係、内容欄の種類を変えます。この端末に保存し、辞書には書き込みません",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ZasOutlinedButton(onClick = { navController.navigate(Routes.VOCABULARY) }) {
+                        Text("関係と内容欄を編集")
+                    }
+                }
             }
 
             // ----------------------------------------------------------
             // Heksa フォント
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                     CheckboxRow(
                         title = "Heksaを有効にする",
                         description = "見出し語・検索欄をイジェール文字フォントで表示します（.ttf形式のフォントファイルが必要です）",
@@ -480,7 +545,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
             // ZpDIC Online API キー
             // ----------------------------------------------------------
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                     Text("ZpDIC Online APIキー", style = MaterialTheme.typography.titleSmall)
                     Text(
                         "ZpDIC Online のAPIキーを設定すると、例文編集画面で出典の照会・一覧取得ができます。",
@@ -585,7 +650,7 @@ private fun <T> RadioGroup(
                         role = Role.RadioButton,
                         onClick = { onSelect(value) }
                     )
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = ZasSpace.s16, vertical = ZasSpace.s8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -621,7 +686,7 @@ private fun ScaleSlider(
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val shown = if (applyOnRelease) dragging ?: value else value
-    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.padding(ZasSpace.s16), verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         if (description != null) {
             Text(
@@ -669,7 +734,7 @@ private fun CheckboxRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(checked = checked, onCheckedChange = null)
-        Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+        Column(modifier = Modifier.padding(start = ZasSpace.s12).weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(
                 description,

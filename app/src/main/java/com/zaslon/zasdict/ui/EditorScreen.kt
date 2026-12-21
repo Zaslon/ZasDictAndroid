@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.ui.res.painterResource
 import com.zaslon.zasdict.R
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ import com.zaslon.zasdict.DraftVariation
 import com.zaslon.zasdict.EditorDraft
 import com.zaslon.zasdict.MainViewModel
 import com.zaslon.zasdict.domain.Const
+import com.zaslon.zasdict.domain.SpecialPron
 import com.zaslon.zasdict.domain.TagChoice
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.ui.theme.einkFocusFrame
@@ -82,11 +84,10 @@ fun EditorScreen(
     var form by remember { mutableStateOf(draft.form) }
     var pronunciation by remember { mutableStateOf(draft.pronunciation) }
     val translations = remember { draft.translations.toMutableStateList() }
+    val vocabulary = vm.vocabulary
     val contents = remember {
-        // 語法→文化→用例→語源→（その他）の順で初期表示する
-        draft.contents.sortedBy { c ->
-            Const.CONTENT_TYPES.indexOf(c.title).let { if (it < 0) Const.CONTENT_TYPES.size else it }
-        }.toMutableStateList()
+        // 設定の内容欄の種類の順、続けてその他の既存タイトルの順で初期表示する
+        draft.contents.sortedBy { vocabulary.contentRank(it.title) }.toMutableStateList()
     }
     val relations = remember { draft.relations.toMutableStateList() }
     var tags by remember { mutableStateOf(draft.tags) }
@@ -163,8 +164,8 @@ fun EditorScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)
         ) {
             // 見出し語
             // 補足文は常に出しておき、エラーの文と入れ替える（出し入れすると下の欄の位置が動く）
@@ -196,12 +197,12 @@ fun EditorScreen(
             translations.forEachIndexed { index, t ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                     ) {
                         PosDropdown(
                             value = t.title,
@@ -222,8 +223,8 @@ fun EditorScreen(
                     if (t.tags.isNotEmpty()) {
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(ZasSpace.of(6)),
+                            verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)
                         ) {
                             t.tags.forEach { tag ->
                                 InputChip(
@@ -244,7 +245,7 @@ fun EditorScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                     ) {
                         OutlinedTextField(
                             colors = zasTextFieldColors(),
@@ -267,16 +268,13 @@ fun EditorScreen(
 
             // ----------------------------------------------------------
             SectionHeader("内容")
-            // 表示・保存順を 語法→文化→用例→語源→（その他の既存タイトル）に揃える
-            fun contentRank(title: String): Int =
-                Const.CONTENT_TYPES.indexOf(title).let { if (it < 0) Const.CONTENT_TYPES.size else it }
 
             contents.forEachIndexed { index, c ->
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                     ) {
                         Text(
                             text = c.title.ifEmpty { "（無題）" },
@@ -297,15 +295,15 @@ fun EditorScreen(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Const.CONTENT_TYPES.forEach { title ->
+            Column(verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)) {
+                vocabulary.contentTypes.forEach { title ->
                     val exists = contents.any { it.title == title }
                     // 追加済みのものは隠さず無効にする（隠すと下のボタンの位置がずれる）
                     ZasOutlinedButton(
                         enabled = !exists,
                         onClick = {
                             contents.add(DraftContent(title = title))
-                            val sorted = contents.sortedBy { contentRank(it.title) }
+                            val sorted = contents.sortedBy { vocabulary.contentRank(it.title) }
                             contents.clear()
                             contents.addAll(sorted)
                         }
@@ -322,10 +320,11 @@ fun EditorScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) {
                     RelationDropdown(
                         value = r.title,
+                        options = vocabulary.relationTitles,
                         onValueChange = { relations[index] = r.copy(title = it) },
                         modifier = Modifier.width(130.dp)
                     )
@@ -354,7 +353,11 @@ fun EditorScreen(
                     }
                 }
             }
-            ZasOutlinedButton(onClick = { relations.add(DraftRelation()) }) {
+            ZasOutlinedButton(onClick = {
+                // 設定で「関連」を外していれば、一覧の先頭の関係で始める
+                val titles = vocabulary.relationTitles
+                relations.add(DraftRelation(title = if ("関連" in titles) "関連" else titles.first()))
+            }) {
                 Icon(painterResource(R.drawable.add), contentDescription = null)
                 Text("関連語を追加")
             }
@@ -365,7 +368,7 @@ fun EditorScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) {
                     OutlinedTextField(
                         colors = zasTextFieldColors(),
@@ -401,11 +404,12 @@ fun EditorScreen(
                 value = tags,
                 onValueChange = { tags = it },
                 label = { Text("タグ（,区切り）") },
+                supportingText = { Text("「${SpecialPron.TAG}」は発音記号の有無に合わせて登録時に付け外しします") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
 
-            Spacer(modifier = Modifier.height(64.dp))
+            Spacer(modifier = Modifier.height(ZasSpace.s64))
         }
     }
 
@@ -498,7 +502,7 @@ private fun TagAddDropdown(options: List<TagChoice>, onPick: (TagChoice) -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RelationDropdown(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun RelationDropdown(value: String, options: List<String>, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
         OutlinedTextField(
@@ -511,7 +515,7 @@ private fun RelationDropdown(value: String, onValueChange: (String) -> Unit, mod
             modifier = Modifier.menuAnchor()
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.einkFocusFrame()) {
-            Const.VALID_RELATIONS.forEach { rel ->
+            options.forEach { rel ->
                 DropdownMenuItem(
                     text = { Text(rel) },
                     onClick = { onValueChange(rel); expanded = false }

@@ -2,6 +2,7 @@ package com.zaslon.zasdict.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.zaslon.zasdict.domain.EditVocabulary
 import com.zaslon.zasdict.ui.theme.ThemeMode
 
 /**
@@ -50,6 +51,38 @@ class Prefs(context: Context) {
     var einkMode: Boolean
         get() = sp.getBoolean("eink_mode", false)
         set(value) = sp.edit().putBoolean("eink_mode", value).apply()
+
+    /** 密度「詰める」。余白と行の間を詰める。文字の大きさは変えない。 */
+    var compactDensity: Boolean
+        get() = sp.getBoolean("compact_density", false)
+        set(value) = sp.edit().putBoolean("compact_density", value).apply()
+
+    /** 本文と UI の書体（[SystemFontCatalog.key]）。null は端末の標準書体。 */
+    var uiFontKey: String?
+        get() = sp.getString("ui_font_key", null)
+        set(value) = if (value == null) sp.edit().remove("ui_font_key").apply()
+                     else sp.edit().putString("ui_font_key", value).apply()
+
+    /**
+     * 関係と内容欄の種類。保存してあるのは設定画面で書いた文で、読めなくなっていたら既定に戻す。
+     * 既定の値を後から変えても、書き換えていない端末に届くよう、既定のままなら保存しない。
+     */
+    var vocabulary: EditVocabulary
+        get() {
+            val rel = sp.getString("relations_text", null)
+            val types = sp.getString("content_types_text", null)
+            if (rel == null && types == null) return EditVocabulary.DEFAULT
+            val r = EditVocabulary.parse(rel ?: EditVocabulary.DEFAULT.relationText, types ?: EditVocabulary.DEFAULT.contentTypeText)
+            return (r as? EditVocabulary.Result.Ok)?.vocabulary ?: EditVocabulary.DEFAULT
+        }
+        set(value) {
+            val e = sp.edit()
+            if (value.reciprocal == EditVocabulary.DEFAULT.reciprocal) e.remove("relations_text")
+            else e.putString("relations_text", value.relationText)
+            if (value.contentTypes == EditVocabulary.DEFAULT.contentTypes) e.remove("content_types_text")
+            else e.putString("content_types_text", value.contentTypeText)
+            e.apply()
+        }
 
     /** 検索モード・スコープの保持 */
     var searchMode: String

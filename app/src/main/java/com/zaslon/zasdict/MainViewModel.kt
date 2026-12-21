@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import com.zaslon.zasdict.data.DropboxApiClient
 import com.zaslon.zasdict.data.GitHubApiClient
 import com.zaslon.zasdict.data.HttpStatusException
 import com.zaslon.zasdict.data.Prefs
+import com.zaslon.zasdict.data.SystemFontCatalog
 import com.zaslon.zasdict.data.SafIo
 import com.zaslon.zasdict.ui.theme.ThemeMode
 import com.zaslon.zasdict.data.SearchEngine
@@ -26,6 +28,8 @@ import com.zaslon.zasdict.data.StorageMode
 import com.zaslon.zasdict.data.ZpdicApiClient
 import com.zaslon.zasdict.domain.Const
 import com.zaslon.zasdict.domain.EditChoices
+import com.zaslon.zasdict.domain.EditVocabulary
+import com.zaslon.zasdict.domain.SpecialPron
 import com.zaslon.zasdict.domain.TranslationTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -252,6 +256,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var themeMode by mutableStateOf(prefs.themeMode)
         private set
     var idyerFontFamily by mutableStateOf<FontFamily?>(null)
+        private set
+    var compactDensity by mutableStateOf(prefs.compactDensity)
+        private set
+    /** 本文と UI の書体（[SystemFontCatalog.key]）。null は端末の標準書体。 */
+    var uiFontKey by mutableStateOf(prefs.uiFontKey)
+        private set
+    val uiFontFamily: FontFamily? by derivedStateOf {
+        uiFontKey?.let { SystemFontCatalog.load(it) }?.let { FontFamily(it) }
+    }
+    var vocabulary by mutableStateOf(prefs.vocabulary)
         private set
 
     private var currentUri: Uri? = null
@@ -1315,10 +1329,97 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** GitHub 上の最新ファイルを再読み込みする */
+    /** 「GitHubから読み込む」で取得した内容。確認ダイアログで読み込むと決めるまで、端末の辞書には書き込まない。 */
+    data class GitHubLoadPlan(
+        val path: String,
+        val name: String,
+        val dictText: String,
+        /** null はリポジトリに更新履歴が無い（最初のコミットで作る）か、取得できなかった。 */
+        val csvText: String?,
+        /** 破棄されるもの。確認ダイアログに並べる。 */
+        val discarded: List<String>
+    )
+
+    var gitHubLoadPlan by mutableStateOf<GitHubLoadPlan?>(null)
+        private set
+
+    /**
+     * 先に取得して端末の内容と比べ、差があるときだけ確認ダイアログを出す（ZasDictWin と同じ）。
+     * 差が無ければ何も破棄されないので、確認を出さずにその旨だけ知らせる。
+     */
     fun reloadFromGitHub() {
         val dictPath = prefs.githubDictPath ?: run { postFailure("GitHubの辞書ファイルが選択されていません"); return }
         val dictName = prefs.githubDictName ?: return
-        openFromGitHub(dictPath, dictName)
+        val token = prefs.githubToken ?: run { postFailure("GitHubに接続されていません"); return }
+        val owner = prefs.githubOwner ?: return
+        val repo = prefs.githubRepo ?: return
+        val changelogPath = prefs.githubChangelogPath ?: (dictPath.removeSuffix(".json") + "_changelog.csv")
+        launchSync("GitHubと同期中です。完了までお待ちください") {
+            try {
+                val dictText = githubClient.getFileContent(token, owner, repo, dictPath).text
+                var csvText: String? = null
+                var csvMissing = false
+                try {
+                    csvText = githubClient.getFileContent(token, owner, repo, changelogPath).text
+                } catch (e: HttpStatusException) {
+                    if (e.code == 404) csvMissing = true
+                } catch (_: Exception) { }
+
+                withContext(Dispatchers.Main) {
+                    val sameDictionary = fileName == dictName && store.isLoaded
+                    // 書式（改行・字下げ）の違いは差と見なさない。PC版がコミットした辞書は書式が違う。
+                    val dictSame = sameDictionary && !hasUnsavedChanges && !githubHasPendingUpload &&
+                        runCatching { JSONObject(dictText).toString() == store.toJsonString() }.getOrDefault(false)
+                    val csvSame = csvMissing || csvText == null ||
+                        (changelog.pendingEntries.isEmpty() && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
+                    if (dictSame && csvSame) {
+                        post("GitHubの辞書と更新履歴に差はありません")
+                        return@withContext
+                    }
+                    val discarded = buildList {
+                        if (!sameDictionary) add("表示中の辞書「${fileName ?: "（無題）"}」")
+                        else {
+                            if (hasUnsavedChanges || githubHasPendingUpload) add("GitHubにコミットしていない辞書の変更")
+                            if (!dictSame) add("端末内の辞書 $dictPath")
+                        }
+                        if (!csvSame) add("端末内の更新履歴 $changelogPath")
+                    }
+                    gitHubLoadPlan = GitHubLoadPlan(dictPath, dictName, dictText, csvText, discarded)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { postError("GitHubから辞書を読み込めませんでした", e) }
+            }
+        }
+    }
+
+    fun cancelGitHubLoad() { gitHubLoadPlan = null }
+
+    fun confirmGitHubLoad() {
+        val plan = gitHubLoadPlan ?: return
+        gitHubLoadPlan = null
+        launchSync("GitHubと同期中です。完了までお待ちください") {
+            try {
+                store.loadFromString(plan.dictText)
+                engine.rebuild()
+                gitHubCacheFile().writeText(plan.dictText)
+                prefs.githubHasPendingUpload = false
+                changelog.setDictionary("github:${plan.path}")
+                plan.csvText?.let { changelog.loadFromText(it) }
+                withContext(Dispatchers.Main) {
+                    fileName = plan.name
+                    githubDictName = plan.name
+                    hasUnsavedChanges = false
+                    wordCount = store.wordCount()
+                    githubHasPendingUpload = false
+                    searchText = ""
+                    results = emptyList()
+                    changelogVersion++
+                    post("GitHubから辞書を読み込みました")
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { postError("GitHubから辞書を読み込めませんでした", e) }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1863,7 +1964,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        val tagsArr = JSONArray(draft.tags.split(",", "、").map { it.trim() }.filter { it.isNotEmpty() })
+        val tagsArr = JSONArray(SpecialPron.sync(
+            draft.tags.split(",", "、").map { it.trim() }.filter { it.isNotEmpty() },
+            hasPronunciation = draft.pronunciation.isNotBlank()
+        ))
 
         val variationsArr = JSONArray()
         for (v in draft.variations) {
@@ -1929,7 +2033,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newRelationList: List<DraftRelation>
     ) {
         for ((title, targetId) in new - old) {
-            val reciprocal = Const.RECIPROCAL_MAP[title] ?: continue
+            val reciprocal = vocabulary.reciprocal[title] ?: continue
             val target = engine.lookup(targetId) ?: store.findById(targetId) ?: continue
             val rels = target.optJSONArray("relations") ?: JSONArray().also { target.put("relations", it) }
             var exists = false
@@ -1948,7 +2052,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         for ((title, targetId) in old - new) {
-            val reciprocal = Const.RECIPROCAL_MAP[title] ?: continue
+            val reciprocal = vocabulary.reciprocal[title] ?: continue
             val target = engine.lookup(targetId) ?: store.findById(targetId) ?: continue
             val rels = target.optJSONArray("relations") ?: continue
             var i = 0
@@ -2256,6 +2360,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun updateEinkMode(enabled: Boolean) {
         einkMode = enabled
         prefs.einkMode = enabled
+    }
+
+    fun updateCompactDensity(enabled: Boolean) {
+        compactDensity = enabled
+        prefs.compactDensity = enabled
+    }
+
+    fun updateUiFontKey(key: String?) {
+        uiFontKey = key
+        prefs.uiFontKey = key
+    }
+
+    /** 失敗したときは何も書き込まずに false を返す（画面を閉じずに直させる）。 */
+    fun updateVocabulary(relationText: String, contentTypeText: String): Boolean {
+        val v = when (val r = EditVocabulary.parse(relationText, contentTypeText)) {
+            is EditVocabulary.Result.Invalid -> { postFailure(r.message); return false }
+            is EditVocabulary.Result.Ok -> r.vocabulary
+        }
+        vocabulary = v
+        prefs.vocabulary = v
+        post("関係と内容欄の種類を更新しました")
+        return true
     }
 
     private fun idyerFontFile(): File =

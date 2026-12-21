@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
@@ -213,7 +214,7 @@ fun ZasTag(text: String) {
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier
             .border(1.dp, ZasTheme.colors.border, ZasShape.chip)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = ZasSpace.s8, vertical = ZasSpace.s4)
     )
 }
 

@@ -29,6 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +45,8 @@ import com.zaslon.zasdict.R
 import com.zaslon.zasdict.Routes
 import com.zaslon.zasdict.data.DictionaryStore
 import com.zaslon.zasdict.domain.Const
+import com.zaslon.zasdict.domain.Etymology
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import com.zaslon.zasdict.ui.theme.LocalEinkMode
 
 /**
@@ -105,7 +113,7 @@ fun DetailScreen(
         }
     ) { padding ->
         if (word == null) {
-            Column(modifier = Modifier.padding(padding).padding(16.dp)) {
+            Column(modifier = Modifier.padding(padding).padding(ZasSpace.s16)) {
                 Text("この単語は存在しません（削除された可能性があります）。")
             }
             return@Scaffold
@@ -116,72 +124,78 @@ fun DetailScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)
         ) {
-            // --- form ---
-            Text(
-                text = DictionaryStore.formOf(word),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                fontFamily = vm.headwordFontFamily
-            )
+            // 他所へ貼り付けられるよう、文字の部分は選んでコピーできるようにする（rules.md「表示した情報はコピーできるようにする」）。
+            // 関連語と参照例文は押すと移動する要素で、選択と押下がぶつかるため含めない。
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(ZasSpace.s12)) {
+                    // --- form ---
+                    Text(
+                        text = DictionaryStore.formOf(word),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = vm.headwordFontFamily
+                    )
 
-            // --- 発音記号 ---
-            DictionaryStore.pronunciationOf(word)?.let { pron ->
-                Text(
-                    text = "/$pron/",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // --- translations ---
-            val translations = DictionaryStore.translationsOf(word)
-            if (translations.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    translations.forEachIndexed { i, (title, forms) ->
+                    // --- 発音記号 ---
+                    DictionaryStore.pronunciationOf(word)?.let { pron ->
                         Text(
-                            text = "${i + 1}. $title：${forms.joinToString(", ")}",
-                            style = MaterialTheme.typography.bodyLarge
+                            text = "/$pron/",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontStyle = FontStyle.Italic,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-            }
 
-            // --- contents（発音記号以外） ---
-            val contents = DictionaryStore.contentsOf(word)
-                .filter { it.first != Const.PRONUNCIATION_TITLE }
-            contents.forEach { (title, text) ->
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ZasTheme.colors.accent
-                    )
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
+                    // --- translations ---
+                    val translations = DictionaryStore.translationsOf(word)
+                    if (translations.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)) {
+                            translations.forEachIndexed { i, (title, forms) ->
+                                Text(
+                                    text = "${i + 1}. $title：${forms.joinToString(", ")}",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                        }
+                    }
 
-            // --- variations ---
-            val variations = DictionaryStore.variationsOf(word)
-            if (variations.isNotEmpty()) {
-                Column {
-                    Text(
-                        text = "変化形",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ZasTheme.colors.accent
-                    )
-                    variations.forEach { (title, form) ->
-                        Text(
-                            text = "$title：$form",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = vm.headwordFontFamily
-                        )
+                    // --- contents（発音記号以外） ---
+                    val contents = DictionaryStore.contentsOf(word)
+                        .filter { it.first != Const.PRONUNCIATION_TITLE }
+                    contents.forEach { (title, text) ->
+                        Column {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ZasTheme.colors.accent
+                            )
+                            Text(
+                                text = if (title == Const.ETYMOLOGY_TITLE) etymologyText(text, vm.headwordFontFamily) else AnnotatedString(text),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+
+                    // --- variations ---
+                    val variations = DictionaryStore.variationsOf(word)
+                    if (variations.isNotEmpty()) {
+                        Column {
+                            Text(
+                                text = "変化形",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ZasTheme.colors.accent
+                            )
+                            variations.forEach { (title, form) ->
+                                Text(
+                                    text = "$title：$form",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = vm.headwordFontFamily
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -200,7 +214,7 @@ fun DetailScreen(
                             style = MaterialTheme.typography.titleSmall,
                             color = ZasTheme.colors.accent
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(ZasSpace.of(6))) {
                             targets.forEach { (tid, tform) ->
                                 SuggestionChip(
                                     onClick = {
@@ -222,9 +236,11 @@ fun DetailScreen(
             // --- tags ---
             val tags = DictionaryStore.tagsOf(word)
             if (tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tags.forEach { tag ->
-                        ZasTag(tag)
+                SelectionContainer {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(ZasSpace.of(6))) {
+                        tags.forEach { tag ->
+                            ZasTag(tag)
+                        }
                     }
                 }
             }
@@ -232,7 +248,7 @@ fun DetailScreen(
             // --- 参照例文 ---
             val examples = remember(vm.examplesVersion, wordId) { vm.examplesByWordId(wordId) }
             if (examples.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
                     Text(
                         text = "参照例文",
                         style = MaterialTheme.typography.titleSmall,
@@ -249,7 +265,7 @@ fun DetailScreen(
                                         navController.navigate(Routes.EXAMPLE_EDITOR)
                                     }
                                 }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = ZasSpace.s4),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
@@ -274,4 +290,15 @@ fun DetailScreen(
         }
     }
 
+}
+
+/** 語源欄の、イジェール語と判定した部分だけを Heksa で描く。Heksa を使わない設定では文字列そのまま。 */
+private fun etymologyText(text: String, heksa: FontFamily?): AnnotatedString {
+    if (heksa == null) return AnnotatedString(text)
+    return buildAnnotatedString {
+        for (seg in Etymology.split(text)) {
+            if (seg.isIdyerin) withStyle(SpanStyle(fontFamily = heksa)) { append(seg.text) }
+            else append(seg.text)
+        }
+    }
 }

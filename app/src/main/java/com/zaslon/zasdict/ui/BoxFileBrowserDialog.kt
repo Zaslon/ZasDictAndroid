@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,7 @@ fun BoxFileBrowserDialog(
                         Text(
                             text = error,
                             color = ZasTheme.colors.errorText,
-                            modifier = Modifier.padding(8.dp)
+                            modifier = Modifier.padding(ZasSpace.s8)
                         )
                     }
                     else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -71,7 +72,7 @@ fun BoxFileBrowserDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { onNavigateUp() }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(horizontal = ZasSpace.s12, vertical = ZasSpace.of(10)),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
@@ -79,7 +80,7 @@ fun BoxFileBrowserDialog(
                                         contentDescription = null,
                                         modifier = Modifier.size(24.dp)
                                     )
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(ZasSpace.s8))
                                     Text("上へ")
                                 }
                                 Divider()
@@ -94,7 +95,7 @@ fun BoxFileBrowserDialog(
                                         if (entry.isFolder) onNavigate(entry.id, entry.name)
                                         else if (selectable) onSelect(entry.id, entry.name)
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = ZasSpace.s12, vertical = ZasSpace.of(10)),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -108,7 +109,7 @@ fun BoxFileBrowserDialog(
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     }
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(ZasSpace.s8))
                                 Column {
                                     Text(
                                         text = entry.name,
@@ -130,7 +131,7 @@ fun BoxFileBrowserDialog(
                         if (entries.isEmpty() && !isLoading) {
                             item {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(ZasSpace.s24),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(

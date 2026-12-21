@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,8 +63,8 @@ fun LegendEditorScreen(vm: MainViewModel, navController: NavController, snackbar
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s16)
         ) {
             OutlinedTextField(
                 colors = zasTextFieldColors(),

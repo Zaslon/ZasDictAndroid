@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -58,7 +59,7 @@ import com.zaslon.zasdict.ui.theme.ZasTheme
 /** MarkdownParser.parse の結果を描画する。文字の大きさ・UI 倍率はテーマの密度に乗っているので、ここでは sp/dp をそのまま使う。 */
 @Composable
 fun MarkdownView(blocks: List<MdNode>, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
         MdBlockList(blocks)
     }
 }
@@ -75,7 +76,7 @@ private fun MdBlockList(blocks: List<MdNode>) {
                     2 -> MaterialTheme.typography.titleMedium
                     else -> MaterialTheme.typography.titleSmall
                 },
-                modifier = Modifier.padding(top = if (node.level <= 2) 8.dp else 4.dp)
+                modifier = Modifier.padding(top = if (node.level <= 2) ZasSpace.s8 else ZasSpace.s4)
             )
             is MdCodeBlock -> Box(
                 Modifier
@@ -83,7 +84,7 @@ private fun MdBlockList(blocks: List<MdNode>) {
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .border(1.dp, ZasTheme.colors.border)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = ZasSpace.of(10), vertical = ZasSpace.of(6))
             ) {
                 Text(
                     node.text.trimEnd('\n'),
@@ -96,10 +97,10 @@ private fun MdBlockList(blocks: List<MdNode>) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(ZasTheme.colors.border))
                 Column(
                     Modifier.padding(start = 11.dp).weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) { MdBlockList(node.blocks) }
             }
-            is MdList -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            is MdList -> Column(verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)) {
                 node.items.forEachIndexed { i, item ->
                     Row {
                         Text(
@@ -108,12 +109,12 @@ private fun MdBlockList(blocks: List<MdNode>) {
                             color = ZasTheme.colors.textSecondary,
                             modifier = Modifier.width(if (node.ordered) 28.dp else 18.dp)
                         )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { MdBlockList(item) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ZasSpace.s4)) { MdBlockList(item) }
                     }
                 }
             }
             MdThematicBreak -> Box(
-                Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(ZasTheme.colors.border)
+                Modifier.padding(vertical = ZasSpace.s8).fillMaxWidth().height(1.dp).background(ZasTheme.colors.border)
             )
             is MdTable -> MdTableView(node)
         }
@@ -178,7 +179,7 @@ private fun MdTableView(table: MdTable) {
                             MdAlign.RIGHT -> TextAlign.End
                             else -> TextAlign.Start
                         }
-                        Box(Modifier.border(0.5.dp, line).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                        Box(Modifier.border(0.5.dp, line).padding(horizontal = 9.dp, vertical = ZasSpace.s4)) {
                             MdInlineText(
                                 cell,
                                 if (r == 0) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)

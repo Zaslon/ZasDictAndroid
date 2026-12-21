@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.ui.res.painterResource
 import com.zaslon.zasdict.R
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -113,10 +114,10 @@ fun ChangelogScreen(vm: MainViewModel, navController: NavController, snackbarHos
             // ----------------------------------------------------------
             // 連携情報カード
             // ----------------------------------------------------------
-            ZasCard(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            ZasCard(modifier = Modifier.fillMaxWidth().padding(ZasSpace.s12)) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(ZasSpace.s12),
+                    verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)
                 ) {
                     if (isBox) {
                         // Boxモード：Box上のファイル情報を表示
@@ -275,13 +276,13 @@ fun ChangelogScreen(vm: MainViewModel, navController: NavController, snackbarHos
                     text = "未保存の変更が ${pending.size} 件あります（辞書を保存すると履歴に記録されます）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(12.dp)
+                    modifier = Modifier.padding(ZasSpace.s12)
                 )
                 Divider()
             }
             if (entries.isEmpty() && pending.isEmpty()) {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    modifier = Modifier.fillMaxSize().padding(ZasSpace.s24),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -400,8 +401,8 @@ private fun ChangelogRow(
     details: String,
     pendingMark: Boolean
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ZasSpace.s16, vertical = ZasSpace.s8)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
             Text(
                 text = timestamp + if (pendingMark) " *" else "",
                 style = MaterialTheme.typography.labelMedium,

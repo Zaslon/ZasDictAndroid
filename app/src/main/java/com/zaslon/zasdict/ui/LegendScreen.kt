@@ -1,5 +1,6 @@
 package com.zaslon.zasdict.ui
 
+import com.zaslon.zasdict.ui.theme.ZasSpace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,11 +96,11 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
                 .fillMaxSize()
                 .padding(padding)
                 .let { if (einkMode) it.nestedScroll(einkScrollConnection).verticalScroll(scrollState) else it.verticalScroll(scrollState) }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(ZasSpace.s16),
+            verticalArrangement = Arrangement.spacedBy(ZasSpace.s16)
         ) {
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s12)) {
                     if (legend.isEmpty()) {
                         Text(
                             "この辞書には凡例がありません。",
@@ -113,7 +114,7 @@ fun LegendScreen(vm: MainViewModel, navController: NavController, snackbarHostSt
             }
 
             ZasCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(ZasSpace.s12), verticalArrangement = Arrangement.spacedBy(ZasSpace.of(6))) {
                     Text("辞書統計", style = MaterialTheme.typography.titleMedium, color = ZasTheme.colors.accent)
                     Text("総語数: ${vm.wordCount}", fontWeight = FontWeight.Medium)
                     if (stats.first.isNotEmpty()) {
