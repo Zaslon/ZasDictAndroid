@@ -606,7 +606,9 @@ internal fun <T> RadioGroup(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** 読み上げで、何を選ぶまとまりかを伝える名前 */
+    groupLabel: String? = null
 ) {
     val z = ZasTheme.colors
     val fill = if (enabled) MaterialTheme.colorScheme.primary else z.disabled
@@ -628,6 +630,7 @@ internal fun <T> RadioGroup(
             }
             .padding(RADIO_BORDER)
             .selectableGroup()
+            .then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier)
     ) {
         options.forEachIndexed { i, (value, label) ->
             val isSel = value == selected

@@ -12,15 +12,21 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -30,8 +36,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.zaslon.zasdict.data.MergeChoice
 import com.zaslon.zasdict.data.MergeConflict
 import com.zaslon.zasdict.data.MergeItemKind
+import com.zaslon.zasdict.ui.theme.LocalEinkMode
 import com.zaslon.zasdict.ui.theme.ZasSpace
 import com.zaslon.zasdict.ui.theme.ZasTheme
+import com.zaslon.zasdict.ui.theme.einkFocusFrame
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -42,13 +50,20 @@ fun MergeDialog(
     conflicts: List<MergeConflict>,
     /** [conflicts] と同じ並び。null はまだ選んでいない。 */
     choices: List<MergeChoice?>,
+    /** 統合すると閉じる、表示中の別の辞書の説明 */
+    closing: String?,
+    discardsUnsaved: Boolean,
     onChoose: (Int, MergeChoice) -> Unit,
     onChooseAll: (MergeChoice) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var confirmsDiscard by remember { mutableStateOf(false) }
+    val dismiss = {
+        if (conflicts.indices.any { choices[it] != conflicts[it].initial }) confirmsDiscard = true else onDismiss()
+    }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         // 選び終えるまでに何件も操作するので、外側に触れただけでは閉じない
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -56,13 +71,18 @@ fun MergeDialog(
             dismissOnClickOutside = false
         )
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize().einkFocusFrame(), color = MaterialTheme.colorScheme.background) {
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(ZasSpace.s16),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val width = Modifier.widthIn(max = 840.dp).fillMaxWidth()
-                LazyColumn(width.weight(1f)) {
+                val listState = rememberLazyListState()
+                val einkScrollConnection = rememberEinkNestedScrollConnection(listState)
+                LazyColumn(
+                    width.weight(1f).then(if (LocalEinkMode.current) Modifier.nestedScroll(einkScrollConnection) else Modifier),
+                    state = listState
+                ) {
                     item {
                         Column(
                             Modifier.padding(bottom = ZasSpace.s16),
@@ -74,9 +94,13 @@ fun MergeDialog(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text("端末とGitHubで食い違っている項目です。残す側を選んでください。ここに無い変更は自動で統合されます。")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8)) {
-                                ZasOutlinedButton(onClick = { onChooseAll(MergeChoice.LOCAL) }) { Text("すべて端末") }
-                                ZasOutlinedButton(onClick = { onChooseAll(MergeChoice.REMOTE) }) { Text("すべてGitHub") }
+                            closing?.let { Text(it) }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(ZasSpace.s8),
+                                verticalArrangement = Arrangement.spacedBy(ZasSpace.s8)
+                            ) {
+                                ZasOutlinedButton(onClick = { onChooseAll(MergeChoice.LOCAL) }) { Text("すべて端末にする") }
+                                ZasOutlinedButton(onClick = { onChooseAll(MergeChoice.REMOTE) }) { Text("すべてGitHubにする") }
                             }
                         }
                     }
@@ -96,12 +120,29 @@ fun MergeDialog(
                         Modifier.weight(1f),
                         color = ZasTheme.colors.textSecondary
                     )
-                    ZasTextButton(onClick = onDismiss) { Text("キャンセル") }
-                    ZasButton(onClick = onConfirm, enabled = choices.none { it == null }) { Text("統合する") }
+                    ZasTextButton(onClick = dismiss) { Text("キャンセル") }
+                    val resolved = choices.none { it == null }
+                    if (discardsUnsaved) ZasDestructiveButton(onClick = onConfirm, enabled = resolved) { Text("破棄して統合する") }
+                    else ZasButton(onClick = onConfirm, enabled = resolved) { Text("統合する") }
                 }
             }
         }
     }
+    if (confirmsDiscard) {
+        DiscardChoicesDialog(onResume = { confirmsDiscard = false }, onDiscard = onDismiss)
+    }
+}
+
+@Composable
+private fun DiscardChoicesDialog(onResume: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onResume,
+        modifier = Modifier.einkFocusFrame(),
+        title = { DialogTitle("統合をやめる") },
+        text = { Text("競合の解消で選んだ内容は破棄されます。辞書は変更されません。") },
+        confirmButton = { ZasDestructiveButton(onClick = onDiscard) { Text("破棄して閉じる") } },
+        dismissButton = { ZasTextButton(onClick = onResume) { Text("選択を続ける") } }
+    )
 }
 
 @Composable
@@ -124,7 +165,8 @@ private fun ConflictRow(conflict: MergeConflict, choice: MergeChoice?, onChoose:
                 if (conflict.canKeepBoth) add(MergeChoice.BOTH to "両方残す")
             },
             selected = choice,
-            onSelect = { it?.let(onChoose) }
+            onSelect = { it?.let(onChoose) },
+            groupLabel = "「${text.heading}」で残す側"
         )
     }
 }

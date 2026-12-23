@@ -204,6 +204,8 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
             MergeDialog(
                 conflicts = plan.conflicts,
                 choices = plan.choices,
+                closing = plan.closing?.let { closingText(it, plan.discardsUnsaved) },
+                discardsUnsaved = plan.discardsUnsaved,
                 onChoose = plan::choose,
                 onChooseAll = plan::chooseAll,
                 onConfirm = { vm.confirmGitHubLoad() },
@@ -223,11 +225,12 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
                         add("取り込む変更: ${countsText(result.incoming)}")
                         if (!result.outgoing.isZero) add("まだコミットしていない端末の変更: ${countsText(result.outgoing)}")
                     }
-                    plan.closing?.let { add("表示中の辞書「$it」は閉じます。保存していない変更は破棄されます。") }
+                    plan.closing?.let { add(closingText(it, plan.discardsUnsaved)) }
                 }.joinToString("\n"))
             },
             confirmButton = {
-                ZasTextButton(onClick = { vm.confirmGitHubLoad() }) { Text("読み込む") }
+                if (plan.discardsUnsaved) ZasDestructiveButton(onClick = { vm.confirmGitHubLoad() }) { Text("破棄して読み込む") }
+                else ZasTextButton(onClick = { vm.confirmGitHubLoad() }) { Text("読み込む") }
             },
             dismissButton = {
                 ZasTextButton(onClick = { vm.cancelGitHubLoad() }) { Text("キャンセル") }
@@ -239,6 +242,7 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { vm.dismissGitHubRemoteChanged() },
             modifier = Modifier.einkFocusFrame(),
+            icon = { ErrorIcon() },
             title = { DialogTitle("GitHubにコミットできませんでした") },
             text = {
                 Text(
@@ -259,14 +263,7 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = { vm.dismissError() },
             modifier = Modifier.einkFocusFrame(),
-            // 失敗であることを、文言に加えてアイコンでも示す
-            icon = {
-                Icon(
-                    painterResource(R.drawable.error_fill),
-                    contentDescription = "エラー",
-                    tint = ZasTheme.colors.notificationError
-                )
-            },
+            icon = { ErrorIcon() },
             title = { DialogTitle(notice.title) },
             // 問い合わせや検索に使えるよう、原因の文は選択してコピーできるようにする
             text = { SelectionContainer { Text(notice.body) } },
@@ -387,5 +384,18 @@ private fun TabletSearchDetailLayout(
         }
     }
 }
+
+/** 失敗であることを、文言に加えて示すアイコン */
+@Composable
+private fun ErrorIcon() {
+    Icon(
+        painterResource(R.drawable.error_fill),
+        contentDescription = "エラー",
+        tint = ZasTheme.colors.notificationError
+    )
+}
+
+private fun closingText(name: String, discardsUnsaved: Boolean): String =
+    "表示中の辞書「$name」は閉じます。" + if (discardsUnsaved) "保存していない変更は破棄されます。" else ""
 
 private fun countsText(c: MergeCounts): String = "追加 ${c.added}・変更 ${c.changed}・削除 ${c.removed}"

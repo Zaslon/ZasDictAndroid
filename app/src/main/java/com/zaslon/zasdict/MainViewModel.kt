@@ -1393,7 +1393,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         /** 競合が無いときの統合の結果。 */
         val result: MergeResult?,
         /** 読み込むと閉じる、GitHub のものではない表示中の辞書。 */
-        val closing: String?
+        val closing: String?,
+        /** [closing] に保存していない変更があり、読み込むと失われる。 */
+        val discardsUnsaved: Boolean
     ) {
         val conflicts: List<MergeConflict> = merge?.conflicts.orEmpty()
 
@@ -1411,7 +1413,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 書きかけの編集画面は単語を id で覚えている。統合で id が振り直されると、別の単語に上書きしてしまう。 */
     private fun refuseLoadWhileEditing(): Boolean {
         val editing = editorDraft != null || exampleDraft != null
-        if (editing) postFailure("編集画面を閉じてから、GitHubから読み込み直してください")
+        if (editing) {
+            errorNotice = ErrorNotice(
+                "GitHubから辞書を読み込めませんでした",
+                "編集画面が開いているため、読み込みを中止しました。編集画面を閉じてから、もう一度読み込んでください。"
+            )
+        }
         return editing
     }
 
@@ -1447,9 +1454,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // 通信の間も編集はできるので、比べる端末の内容はここで確定させる
                 var shown = false
                 var pending = false
+                var unsaved = false
                 var localText: String? = null
                 val refused = withContext(Dispatchers.Main) {
                     shown = isGitHubDictionaryShown(dictName)
+                    unsaved = hasUnsavedChanges || changelog.hasPending
                     pending = prefs.githubHasPendingUpload || (shown && (hasUnsavedChanges || changelog.hasPending))
                     if (shown) localText = store.toJsonString()
                     refuseLoadWhileEditing()
@@ -1476,7 +1485,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val result = merge?.takeIf { it.conflicts.isEmpty() }?.apply(emptyList())
                 val closing = if (!shown && isDictionaryLoaded) fileName else null
-                val plan = GitHubLoadPlan(target, dictName, dict, csvPath, csv, csvFailed, base, localText, merge, result, closing)
+                val plan = GitHubLoadPlan(target, dictName, dict, csvPath, csv, csvFailed, base, localText, merge, result, closing, discardsUnsaved = closing != null && unsaved)
 
                 val mergedCsv = mergedChangelog(plan, localCsv)
                 val nothingToLoad = shown && result != null && result.incoming.isZero &&
@@ -1542,7 +1551,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (refuseLoadWhileEditing()) return
         val shown = isGitHubDictionaryShown(plan.name)
         if (shown && store.toJsonString() != plan.localText) {
-            postFailure("読み込みの間に辞書が変更されました。もう一度、GitHubから読み込んでください")
+            errorNotice = ErrorNotice(
+                "GitHubから辞書を読み込めませんでした",
+                "読み込みの間に辞書が変更されたため、中止しました。もう一度読み込んでください。"
+            )
             return
         }
         launchSync("GitHubと同期中です。完了までお待ちください") {
