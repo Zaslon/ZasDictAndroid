@@ -9,17 +9,25 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zaslon.zasdict.data.BoxApiClient
 import com.zaslon.zasdict.data.ChangelogEntry
+import com.zaslon.zasdict.data.ChangelogMerge
 import com.zaslon.zasdict.data.ChangelogStore
+import com.zaslon.zasdict.data.DictionaryMerge
 import com.zaslon.zasdict.data.DictionaryStore
 import com.zaslon.zasdict.data.DropboxApiClient
 import com.zaslon.zasdict.data.EditStep
 import com.zaslon.zasdict.data.GitHubApiClient
+import com.zaslon.zasdict.data.GitHubBase
+import com.zaslon.zasdict.data.GitHubBaseStore
 import com.zaslon.zasdict.data.HttpStatusException
+import com.zaslon.zasdict.data.MergeChoice
+import com.zaslon.zasdict.data.MergeConflict
+import com.zaslon.zasdict.data.MergeResult
 import com.zaslon.zasdict.data.Prefs
 import com.zaslon.zasdict.data.SystemFontCatalog
 import com.zaslon.zasdict.data.SafIo
@@ -1190,18 +1198,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openFromGitHub(path: String, name: String) {
         if (isSyncing) { postFailure("GitHubと同期中です。完了までお待ちください"); return }
         githubBrowserTarget = null
+        // 同じ辞書の開き直しは、端末の変更を捨てずに統合する
+        if (path == prefs.githubDictPath && gitHubCacheFile().exists()) { reloadFromGitHub(); return }
         val token = prefs.githubToken ?: run { postFailure("GitHubに接続されていません"); return }
         val owner = prefs.githubOwner ?: return
         val repo = prefs.githubRepo ?: return
         launchSync("GitHubと同期中です。完了までお待ちください") {
             try {
-                val fileContent = githubClient.getFileContent(token, owner, repo, path)
+                val branch = prefs.githubBranch
+                val fileContent = githubClient.getFileContent(token, owner, repo, path, branch)
                 store.loadFromString(fileContent.text)
                 engine.rebuild()
 
                 gitHubCacheFile().writeText(fileContent.text)
 
-                // 同じ辞書を開き直す（再読込）ときは、ユーザーが設定した更新履歴の保存先を維持する。
+                // 端末内の控えが無いだけの同じ辞書なら、ユーザーが設定した更新履歴の保存先を維持する。
                 // 別の辞書を開いたときだけ辞書名から自動設定する。
                 val changelogPath = prefs.githubChangelogPath?.takeIf { prefs.githubDictPath == path }
                     ?: (path.removeSuffix(".json") + "_changelog.csv")
@@ -1213,12 +1224,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
                 val hadLocalHistory = changelog.exists()
                 var changelogFailed = false
+                var csvContent: GitHubApiClient.FileContent? = null
                 try {
-                    val csvContent = githubClient.getFileContent(token, owner, repo, changelogPath)
+                    csvContent = githubClient.getFileContent(token, owner, repo, changelogPath, branch)
                     changelog.loadFromText(csvContent.text)
                 } catch (_: Exception) {
                     changelogFailed = true
                 }
+                gitHubBaseStore.write(
+                    GitHubBaseStore.Target(owner, repo, branch, path),
+                    GitHubBase(fileContent.text, fileContent.sha, csvContent?.let { changelogPath }, csvContent?.text, csvContent?.sha)
+                )
 
                 withContext(Dispatchers.Main) {
                     fileName = name
@@ -1249,6 +1265,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun gitHubCacheFile(): File =
         File(getApplication<Application>().filesDir, "github_dict_cache.json")
+
+    private val gitHubBaseStore = GitHubBaseStore(File(getApplication<Application>().filesDir, "github_base.json"))
 
     private fun saveToGitHubLocalCache() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -1315,14 +1333,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val changelogPath = prefs.githubChangelogPath
 
                 // 辞書と更新履歴を1コミットにまとめる（Git Data API）
-                val filesToCommit = mutableListOf(GitHubApiClient.FileChange(dictPath, dictText))
+                val target = GitHubBaseStore.Target(owner, repo, branch, dictPath)
+                val base = gitHubBaseStore.read(target)
+                val filesToCommit = mutableListOf(GitHubApiClient.FileChange(dictPath, dictText, base?.dictSha))
                 if (changelogPath != null && changelogText.isNotBlank()) {
                     val csvWithHeader = if (changelogText.startsWith(ChangelogStore.HEADER)) changelogText
                                         else ChangelogStore.HEADER + "\n" + changelogText
-                    filesToCommit.add(GitHubApiClient.FileChange(changelogPath, csvWithHeader))
+                    filesToCommit.add(
+                        GitHubApiClient.FileChange(changelogPath, csvWithHeader, base?.takeIf { it.csvPath == changelogPath }?.csvSha)
+                    )
                 }
 
                 githubClient.commitFiles(token, owner, repo, branch, filesToCommit, commitMessage)
+                val sentCsv = filesToCommit.getOrNull(1)
+                gitHubBaseStore.write(
+                    target,
+                    GitHubBase(
+                        dictText, GitHubApiClient.blobSha(dictText),
+                        sentCsv?.path, sentCsv?.content, sentCsv?.let { GitHubApiClient.blobSha(it.content) }
+                    )
+                )
                 gitHubCacheFile().writeText(dictText)
 
                 prefs.githubHasPendingUpload = false
@@ -1333,68 +1363,154 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     post("GitHubにコミットしました")
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) { postError("GitHubにコミットできませんでした", e, "編集内容は端末内に残っています。") }
+                withContext(Dispatchers.Main) {
+                    if (e is HttpStatusException && e.code in setOf(409, 422)) gitHubRemoteChanged = true
+                    else postError("GitHubにコミットできませんでした", e, "編集内容は端末内に残っています。")
+                }
             }
         }
     }
 
-    /** GitHub 上の最新ファイルを再読み込みする */
+    /** 他の端末の変更があってコミットを止めた。読み込んで統合するかを尋ねる。 */
+    var gitHubRemoteChanged by mutableStateOf(false)
+        private set
+
+    fun dismissGitHubRemoteChanged() { gitHubRemoteChanged = false }
+
     /** 「GitHubから読み込む」で取得した内容。確認ダイアログで読み込むと決めるまで、端末の辞書には書き込まない。 */
-    data class GitHubLoadPlan(
-        val path: String,
-        val name: String,
-        val dictText: String,
+    class GitHubLoadPlan internal constructor(
+        internal val target: GitHubBaseStore.Target,
+        internal val name: String,
+        internal val dict: GitHubApiClient.FileContent,
+        internal val csvPath: String,
         /** null はリポジトリに更新履歴が無い（最初のコミットで作る）か、取得できなかった。 */
-        val csvText: String?,
-        /** 破棄されるもの。確認ダイアログに並べる。 */
-        val discarded: List<String>
-    )
+        internal val csv: GitHubApiClient.FileContent?,
+        internal val csvFailed: Boolean,
+        internal val base: GitHubBase?,
+        /** 統合の元にした端末の辞書。null は端末に無く、GitHub の内容をそのまま置く。 */
+        internal val localText: String?,
+        internal val merge: DictionaryMerge?,
+        /** 競合が無いときの統合の結果。 */
+        val result: MergeResult?,
+        /** 読み込むと閉じる、GitHub のものではない表示中の辞書。 */
+        val closing: String?,
+        /** [closing] に保存していない変更があり、読み込むと失われる。 */
+        val discardsUnsaved: Boolean
+    ) {
+        val conflicts: List<MergeConflict> = merge?.conflicts.orEmpty()
+
+        /** [conflicts] と同じ並びの選択。 */
+        val choices = conflicts.map { it.initial }.toMutableStateList()
+
+        fun choose(index: Int, choice: MergeChoice) { choices[index] = choice }
+
+        fun chooseAll(choice: MergeChoice) { for (i in choices.indices) choices[i] = choice }
+    }
 
     var gitHubLoadPlan by mutableStateOf<GitHubLoadPlan?>(null)
         private set
 
+    /** 書きかけの編集画面は単語を id で覚えている。統合で id が振り直されると、別の単語に上書きしてしまう。 */
+    private fun refuseLoadWhileEditing(): Boolean {
+        val editing = editorDraft != null || exampleDraft != null
+        if (editing) {
+            errorNotice = ErrorNotice(
+                "GitHubから辞書を読み込めませんでした",
+                "編集画面が開いているため、読み込みを中止しました。編集画面を閉じてから、もう一度読み込んでください。"
+            )
+        }
+        return editing
+    }
+
+    private fun isGitHubDictionaryShown(name: String): Boolean = fileName == name && store.isLoaded
+
     /**
-     * 先に取得して端末の内容と比べ、差があるときだけ確認ダイアログを出す（ZasDictWin と同じ）。
-     * 差が無ければ何も破棄されないので、確認を出さずにその旨だけ知らせる。
+     * 先に取得して端末の内容と比べ、差があるときだけ確認または競合の解消を求める（ZasDictWin と同じ）。
+     * 差が無ければ、その旨だけ知らせる。
      */
     fun reloadFromGitHub() {
+        gitHubRemoteChanged = false
         val dictPath = prefs.githubDictPath ?: run { postFailure("GitHubの辞書ファイルが選択されていません"); return }
         val dictName = prefs.githubDictName ?: return
         val token = prefs.githubToken ?: run { postFailure("GitHubに接続されていません"); return }
         val owner = prefs.githubOwner ?: return
         val repo = prefs.githubRepo ?: return
-        val changelogPath = prefs.githubChangelogPath ?: (dictPath.removeSuffix(".json") + "_changelog.csv")
+        val target = GitHubBaseStore.Target(owner, repo, prefs.githubBranch, dictPath)
+        val csvPath = prefs.githubChangelogPath ?: (dictPath.removeSuffix(".json") + "_changelog.csv")
+        if (refuseLoadWhileEditing()) return
         launchSync("GitHubと同期中です。完了までお待ちください") {
             try {
-                val dictText = githubClient.getFileContent(token, owner, repo, dictPath).text
-                var csvText: String? = null
-                var csvMissing = false
+                val dict = githubClient.getFileContent(token, owner, repo, dictPath, target.branch)
+                val remote = JSONObject(dict.text)
+                require(remote.optJSONArray("words") != null) { "OTM-JSON 形式ではありません（words がありません）" }
+                var csv: GitHubApiClient.FileContent? = null
+                var csvFailed = false
                 try {
-                    csvText = githubClient.getFileContent(token, owner, repo, changelogPath).text
-                } catch (e: HttpStatusException) {
-                    if (e.code == 404) csvMissing = true
-                } catch (_: Exception) { }
+                    csv = githubClient.getFileContent(token, owner, repo, csvPath, target.branch)
+                } catch (e: Exception) {
+                    csvFailed = (e as? HttpStatusException)?.code != 404
+                }
 
-                withContext(Dispatchers.Main) {
-                    val sameDictionary = fileName == dictName && store.isLoaded
-                    // 書式（改行・字下げ）の違いは差と見なさない。PC版がコミットした辞書は書式が違う。
-                    val dictSame = sameDictionary && !hasUnsavedChanges && !githubHasPendingUpload &&
-                        runCatching { JSONObject(dictText).toString() == store.toJsonString() }.getOrDefault(false)
-                    val csvSame = csvMissing || csvText == null ||
-                        (!changelog.hasPending && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
-                    if (dictSame && csvSame) {
-                        post("GitHubの辞書と更新履歴に差はありません")
-                        return@withContext
+                // 通信の間も編集はできるので、比べる端末の内容はここで確定させる
+                var shown = false
+                var pending = false
+                var unsaved = false
+                var localText: String? = null
+                val refused = withContext(Dispatchers.Main) {
+                    shown = isGitHubDictionaryShown(dictName)
+                    unsaved = hasUnsavedChanges || changelog.hasPending
+                    pending = prefs.githubHasPendingUpload || (shown && (hasUnsavedChanges || changelog.hasPending))
+                    if (shown) localText = store.toJsonString()
+                    refuseLoadWhileEditing()
+                }
+                if (refused) return@launchSync
+                if (shown) {
+                    if (pending) {
+                        gitHubCacheFile().writeText(localText!!)
+                        prefs.githubHasPendingUpload = true
                     }
-                    val discarded = buildList {
-                        if (!sameDictionary) add("表示中の辞書「${fileName ?: "（無題）"}」")
-                        else {
-                            if (hasUnsavedChanges || githubHasPendingUpload) add("GitHubにコミットしていない辞書の変更")
-                            if (!dictSame) add("端末内の辞書 $dictPath")
+                    changelog.flush()
+                } else {
+                    localText = gitHubCacheFile().takeIf { it.exists() }?.readText()
+                }
+
+                val localCsv = if (shown) localChangelogText() else null
+                val base = gitHubBaseStore.read(target)
+                    // 控えが無くても、コミットしていない変更が無ければ、端末の内容が最後に同期した版そのもの
+                    ?: localText?.takeIf { !pending }?.let { GitHubBase(it, null, csvPath, localCsv, null) }
+                val merge = localText?.let { text ->
+                    runCatching { JSONObject(text) }.getOrNull()?.let { local ->
+                        DictionaryMerge(base?.let { runCatching { JSONObject(it.dict) }.getOrNull() }, local, remote)
+                    }
+                }
+                val result = merge?.takeIf { it.conflicts.isEmpty() }?.apply(emptyList())
+                val closing = if (!shown && isDictionaryLoaded) fileName else null
+                val plan = GitHubLoadPlan(target, dictName, dict, csvPath, csv, csvFailed, base, localText, merge, result, closing, discardsUnsaved = closing != null && unsaved)
+
+                val mergedCsv = mergedChangelog(plan, localCsv)
+                val nothingToLoad = shown && result != null && result.incoming.isZero &&
+                    (mergedCsv == null || (localCsv != null && ChangelogMerge.same(localCsv, mergedCsv)))
+                if (nothingToLoad) {
+                    rememberSynced(plan)
+                    val uncommitted = !result!!.outgoing.isZero || !isChangelogSynced(plan, mergedCsv)
+                    prefs.githubHasPendingUpload = uncommitted
+                    withContext(Dispatchers.Main) {
+                        hasUnsavedChanges = false
+                        githubHasPendingUpload = uncommitted
+                        when {
+                            csvFailed -> postFailure("GitHubの辞書に新しい変更はありませんが、更新履歴 $csvPath を取得できませんでした")
+                            uncommitted -> postInfo("GitHubに新しい変更はありません。端末の変更はまだコミットされていません")
+                            else -> post("GitHubの辞書と更新履歴に差はありません")
                         }
-                        if (!csvSame) add("端末内の更新履歴 $changelogPath")
                     }
-                    gitHubLoadPlan = GitHubLoadPlan(dictPath, dictName, dictText, csvText, discarded)
+                    return@launchSync
+                }
+                withContext(Dispatchers.Main) {
+                    if (shown && pending) {
+                        hasUnsavedChanges = false
+                        githubHasPendingUpload = true
+                    }
+                    gitHubLoadPlan = plan
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("GitHubから辞書を読み込めませんでした", e) }
@@ -1402,29 +1518,77 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 端末の更新履歴。無いのは消したのではなくまだ取り込んでいないだけなので、空と区別して null にする。 */
+    private fun localChangelogText(): String? =
+        if (changelog.exists()) changelog.exportCsvText().takeIf { it.isNotBlank() } else null
+
+    private fun mergedChangelog(plan: GitHubLoadPlan, localCsv: String?): String? {
+        val csv = plan.csv ?: return null
+        if (localCsv == null) return csv.text
+        return ChangelogMerge.merge(plan.base?.takeIf { it.csvPath == plan.csvPath }?.csv, localCsv, csv.text)
+    }
+
+    private fun isChangelogSynced(plan: GitHubLoadPlan, mergedCsv: String?): Boolean =
+        !plan.csvFailed && (mergedCsv == null || ChangelogMerge.same(mergedCsv, plan.csv!!.text))
+
+    /** 次に比べる基準として、いま GitHub にある版を控える。更新履歴だけ取れなかったときは、その分は前の基準を残す。 */
+    private fun rememberSynced(plan: GitHubLoadPlan) {
+        val (path, csv, sha) = when {
+            plan.csv != null -> Triple(plan.csvPath, plan.csv.text, plan.csv.sha)
+            plan.csvFailed -> Triple(plan.base?.csvPath, plan.base?.csv, plan.base?.csvSha)
+            else -> Triple(null, null, null)
+        }
+        gitHubBaseStore.write(plan.target, GitHubBase(plan.dict.text, plan.dict.sha, path, csv, sha))
+    }
+
     fun cancelGitHubLoad() { gitHubLoadPlan = null }
 
     fun confirmGitHubLoad() {
         val plan = gitHubLoadPlan ?: return
+        val choices = plan.choices.filterNotNull()
+        if (choices.size != plan.conflicts.size) return
         gitHubLoadPlan = null
+        if (refuseLoadWhileEditing()) return
+        val shown = isGitHubDictionaryShown(plan.name)
+        if (shown && store.toJsonString() != plan.localText) {
+            errorNotice = ErrorNotice(
+                "GitHubから辞書を読み込めませんでした",
+                "読み込みの間に辞書が変更されたため、中止しました。もう一度読み込んでください。"
+            )
+            return
+        }
         launchSync("GitHubと同期中です。完了までお待ちください") {
             try {
-                store.loadFromString(plan.dictText)
+                val result = plan.result ?: plan.merge?.apply(choices)
+                // 端末に独自の変更が無ければ GitHub の全文をそのまま置く
+                val dictSynced = result == null || result.outgoing.isZero
+                val text = if (dictSynced) plan.dict.text else result!!.root.toString()
+                store.loadFromString(text)
                 engine.rebuild()
-                gitHubCacheFile().writeText(plan.dictText)
-                prefs.githubHasPendingUpload = false
-                changelog.setDictionary("github:${plan.path}")
-                plan.csvText?.let { changelog.loadFromText(it) }
+                gitHubCacheFile().writeText(text)
+
+                if (!shown) changelog.setDictionary("github:${plan.target.path}")
+                val mergedCsv = mergedChangelog(plan, localChangelogText())
+                mergedCsv?.let { changelog.loadFromText(it) }
+                val uncommitted = !dictSynced || !isChangelogSynced(plan, mergedCsv)
+                prefs.githubHasPendingUpload = uncommitted
+                rememberSynced(plan)
                 withContext(Dispatchers.Main) {
                     fileName = plan.name
                     githubDictName = plan.name
                     hasUnsavedChanges = false
                     wordCount = store.wordCount()
-                    githubHasPendingUpload = false
+                    githubHasPendingUpload = uncommitted
                     searchText = ""
                     results = emptyList()
                     changelogVersion++
-                    post("GitHubから辞書を読み込みました")
+                    examplesVersion++
+                    wordsVersion++
+                    if (plan.csvFailed) {
+                        postFailure("GitHubから辞書を読み込みました（更新履歴 ${plan.csvPath} を取得できませんでした。表示中の履歴は古い可能性があります）")
+                    } else {
+                        post(if (uncommitted) "GitHubの変更を統合しました。端末の変更はまだコミットされていません" else "GitHubから辞書を読み込みました")
+                    }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { postError("GitHubから辞書を読み込めませんでした", e) }

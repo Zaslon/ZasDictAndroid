@@ -116,15 +116,19 @@ fun ZasTextButton(
 fun ZasDestructiveButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
     Button(
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = ControlMinHeight),
+        enabled = enabled,
         shape = ZasShape.control,
         colors = ButtonDefaults.buttonColors(
             containerColor = ZasTheme.colors.destructive,
-            contentColor = ZasTheme.colors.onDestructive
+            contentColor = ZasTheme.colors.onDestructive,
+            disabledContainerColor = ZasTheme.colors.disabled,
+            disabledContentColor = ZasTheme.colors.onDisabled
         ),
         content = content
     )
