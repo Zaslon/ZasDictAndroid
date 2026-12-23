@@ -17,6 +17,7 @@ import com.zaslon.zasdict.data.ChangelogEntry
 import com.zaslon.zasdict.data.ChangelogStore
 import com.zaslon.zasdict.data.DictionaryStore
 import com.zaslon.zasdict.data.DropboxApiClient
+import com.zaslon.zasdict.data.EditStep
 import com.zaslon.zasdict.data.GitHubApiClient
 import com.zaslon.zasdict.data.HttpStatusException
 import com.zaslon.zasdict.data.Prefs
@@ -211,6 +212,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 例文リスト再描画トリガ（例文の追加・編集・削除のたびに増える） */
     var examplesVersion by mutableStateOf(0)
         private set
+
+    /** 単語を元に戻す・やり直すたびに増える。横長の 2 列表示で開いたままの詳細を描き直すために [wordById] で読む。 */
+    private var wordsVersion by mutableStateOf(0)
 
     /** タブレット2ペインで右ペインに表示中の単語ID（null = 未選択） */
     var tabletSelectedWordId by mutableStateOf<Int?>(null)
@@ -1817,7 +1821,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoSaveIfEnabled()
     }
 
-    fun wordById(id: Int): JSONObject? = engine.lookup(id)
+    fun wordById(id: Int): JSONObject? {
+        wordsVersion
+        return engine.lookup(id)
+    }
 
     /** 関係先選択などのための簡易前方一致検索 */
     fun searchFormsForPicker(query: String, limit: Int = 50): List<JSONObject> {
@@ -1975,6 +1982,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             variationsArr.put(JSONObject().put("title", v.title.trim()).put("form", v.form.trim()))
         }
 
+        val touchedIds = buildSet {
+            add(id)
+            oldRelations.forEach { add(it.second) }
+            newRelations.forEach { add(it.targetId) }
+            // 見出し語を変えると、この単語を参照している側の表記も書き換わる
+            for (w in store.wordList()) {
+                if (DictionaryStore.relationsOf(w).any { it.second == id }) add(DictionaryStore.idOf(w))
+            }
+        }
+        val before = store.snapshotWords(touchedIds)
+        val beforeForm = if (isNew) null else engine.lookup(id)?.let { DictionaryStore.formOf(it) }
+        val pendingCount = changelog.pendingEntries.size
+
         if (isNew) {
             val word = JSONObject()
             word.put("entry", JSONObject().put("id", id).put("form", form))
@@ -2009,9 +2029,74 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             newRelationList = newRelations
         )
 
+        val after = store.snapshotWords(touchedIds)
+        val changedIds = touchedIds.filter { before[it] != after[it] }.toSet()
+        if (changedIds.isNotEmpty()) {
+            store.editHistory.record(
+                EditStep(
+                    beforeForm = beforeForm,
+                    afterForm = form,
+                    before = before.filterKeys { it in changedIds },
+                    after = after.filterKeys { it in changedIds }
+                ).apply { changelogEntry = changelog.pendingEntries.drop(pendingCount).lastOrNull() }
+            )
+        }
+
         clearEditorDraft()
         refreshAfterDataChange()
         return true
+    }
+
+    /** 次に元に戻す登録の見出し語。無ければ null。 */
+    val undoLabel: String? get() = store.editHistory.nextUndo?.label
+
+    /** 次にやり直す登録の見出し語。無ければ null。 */
+    val redoLabel: String? get() = store.editHistory.nextRedo?.label
+
+    /** 直前の単語の登録を元に戻す */
+    fun undoEdit() {
+        val step = store.editHistory.nextUndo ?: return
+        val applied = store.swapWords(from = step.after, to = step.before)
+        store.editHistory.finishUndo(applied)
+        if (!applied) {
+            postFailure("「${step.label}」は登録の後に別の変更があったため、元に戻せませんでした。")
+            return
+        }
+        recordSwap(step, fromForm = step.afterForm, toForm = step.beforeForm)
+        post("「${step.label}」の登録を元に戻しました")
+    }
+
+    /** 元に戻した単語の登録をやり直す */
+    fun redoEdit() {
+        val step = store.editHistory.nextRedo ?: return
+        val applied = store.swapWords(from = step.before, to = step.after)
+        store.editHistory.finishRedo(applied)
+        if (!applied) {
+            postFailure("「${step.label}」は元に戻した後に別の変更があったため、やり直せませんでした。")
+            return
+        }
+        recordSwap(step, fromForm = step.beforeForm, toForm = step.afterForm)
+        post("「${step.label}」の登録をやり直しました")
+    }
+
+    private fun recordSwap(step: EditStep, fromForm: String?, toForm: String?) {
+        val pending = changelog.pendingEntries
+        // 同じ内容の記録が複数あり得るので、値ではなく参照で探す
+        val index = pending.indexOfLast { it === step.changelogEntry }
+        if (index >= 0) {
+            pending.removeAt(index)
+            step.changelogEntry = null
+        } else {
+            val count = pending.size
+            when {
+                toForm == null -> changelog.addEntry("DELETE", fromForm ?: "")
+                fromForm == null -> changelog.addEntry("ADD", toForm)
+                else -> changelog.addEntry("CHANGE", toForm, if (fromForm != toForm) "旧: $fromForm" else "")
+            }
+            step.changelogEntry = pending.drop(count).lastOrNull()
+        }
+        wordsVersion++
+        refreshAfterDataChange()
     }
 
     private fun updateRelationFormsEverywhere(targetId: Int, newForm: String) {
@@ -2311,7 +2396,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             postFailure("削除の後に辞書が変更されたため、元に戻せませんでした。")
             return
         }
-        store.loadFromString(before)
+        store.loadFromString(before, keepEditHistory = true)
         val pending = changelog.pendingEntries
         if (pending.size > pendingBefore.size && pending.take(pendingBefore.size) == pendingBefore) {
             // 削除の記録がまだ更新履歴に書かれていなければ、記録ごと無かったことにする
