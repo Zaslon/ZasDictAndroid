@@ -18,21 +18,26 @@ class DictionaryStore {
     var isLoaded: Boolean = false
         private set
 
+    /** 別の辞書や読み直した辞書に古い変更を当てないよう、辞書を差し替えるたびに空にする。 */
+    val editHistory = EditHistory()
+
     private fun emptyDictionary(): JSONObject =
         JSONObject().put("words", JSONArray())
 
-    fun loadFromString(text: String) {
+    fun loadFromString(text: String, keepEditHistory: Boolean = false) {
         val obj = JSONObject(text)
         if (!obj.has("words")) {
             throw IllegalArgumentException("OTM-JSON 形式ではありません（words がありません）")
         }
         root = obj
         isLoaded = true
+        if (!keepEditHistory) editHistory.clear()
     }
 
     fun clear() {
         root = emptyDictionary()
         isLoaded = false
+        editHistory.clear()
     }
 
     /** 保存用の文字列。元実装と同様にコンパクト形式（separators=(",", ":")相当）で出力 */
@@ -86,6 +91,34 @@ class DictionaryStore {
             }
         }
         return false
+    }
+
+    /** [ids] の単語の JSON 文字列。無い単語は null。 */
+    fun snapshotWords(ids: Set<Int>): Map<Int, String?> {
+        val found = HashMap<Int, String>()
+        for (w in wordList()) {
+            val id = idOf(w)
+            if (id in ids && id !in found) found[id] = w.toString()
+        }
+        return ids.associateWith { found[it] }
+    }
+
+    /**
+     * [from] の状態の単語を [to] の状態に替える。null は単語が無いことを表す。
+     * 今の内容が [from] と違えば、間に入った別の変更を消してしまうため、何もせず false を返す。
+     */
+    fun swapWords(from: Map<Int, String?>, to: Map<Int, String?>): Boolean {
+        if (snapshotWords(from.keys) != from) return false
+        for ((id, json) in to) {
+            if (json == null) {
+                removeWordById(id)
+                continue
+            }
+            val word = JSONObject(json)
+            val index = (0 until words.length()).firstOrNull { i -> words.optJSONObject(i)?.let { idOf(it) } == id }
+            if (index == null) words.put(word) else words.put(index, word)
+        }
+        return true
     }
 
     // ------------------------------------------------------------------

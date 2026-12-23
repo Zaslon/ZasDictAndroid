@@ -215,6 +215,26 @@ fun SearchScreen(
                             onDismissRequest = { menuExpanded = false },
                             modifier = Modifier.einkFocusFrame()
                         ) {
+                            // どの単語の登録が対象かを、押す前に分かるようにする
+                            val undoLabel = vm.undoLabel
+                            val redoLabel = vm.redoLabel
+                            DropdownMenuItem(
+                                text = { Text(if (undoLabel != null) "元に戻す（$undoLabel）" else "元に戻す") },
+                                enabled = undoLabel != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    vm.undoEdit()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (redoLabel != null) "やり直す（$redoLabel）" else "やり直す") },
+                                enabled = redoLabel != null,
+                                onClick = {
+                                    menuExpanded = false
+                                    vm.redoEdit()
+                                }
+                            )
+                            Divider()
                             if (isDropbox) {
                                 // Dropboxモードのメニュー
                                 DropdownMenuItem(text = { Text("Dropboxから開く") }, onClick = {
@@ -445,17 +465,12 @@ fun SearchScreen(
                                     fontFamily = vm.headwordFontFamily,
                                     color = if (isSelected) ZasTheme.colors.onSelectedBackground else Color.Unspecified
                                 )
-                                val firstTranslation = DictionaryStore.translationsOf(word)
-                                    .firstOrNull()
-                                    ?.let { (title, forms) -> "$title：${forms.joinToString(", ")}" }
-                                if (firstTranslation != null) {
+                                DictionaryStore.translationsOf(word).forEach { (title, forms) ->
                                     Text(
-                                        text = firstTranslation,
+                                        text = "$title：${forms.joinToString(", ")}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isSelected) ZasTheme.colors.onSelectedBackground
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                                else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }

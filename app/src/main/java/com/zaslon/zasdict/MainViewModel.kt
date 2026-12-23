@@ -17,6 +17,7 @@ import com.zaslon.zasdict.data.ChangelogEntry
 import com.zaslon.zasdict.data.ChangelogStore
 import com.zaslon.zasdict.data.DictionaryStore
 import com.zaslon.zasdict.data.DropboxApiClient
+import com.zaslon.zasdict.data.EditStep
 import com.zaslon.zasdict.data.GitHubApiClient
 import com.zaslon.zasdict.data.HttpStatusException
 import com.zaslon.zasdict.data.Prefs
@@ -30,6 +31,7 @@ import com.zaslon.zasdict.domain.Const
 import com.zaslon.zasdict.domain.EditChoices
 import com.zaslon.zasdict.domain.EditVocabulary
 import com.zaslon.zasdict.domain.SpecialPron
+import com.zaslon.zasdict.domain.TranslationMatch
 import com.zaslon.zasdict.domain.TranslationTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -118,7 +120,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private class LocalStashRequest(
         val uri: String,
         val dictJson: String,
-        val pendingChangelog: List<ChangelogEntry>
+        val pendingChangelog: List<ChangelogEntry>,
+        val changelogRemovals: List<ChangelogEntry>
     )
 
     // 退避は最新の内容さえ書ければよいので、書き込み待ちの古い依頼は捨てる。null は退避の削除。
@@ -211,6 +214,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 例文リスト再描画トリガ（例文の追加・編集・削除のたびに増える） */
     var examplesVersion by mutableStateOf(0)
         private set
+
+    /** 単語を元に戻す・やり直すたびに増える。横長の 2 列表示で開いたままの詳細を描き直すために [wordById] で読む。 */
+    private var wordsVersion by mutableStateOf(0)
 
     /** タブレット2ペインで右ペインに表示中の単語ID（null = 未選択） */
     var tabletSelectedWordId by mutableStateOf<Int?>(null)
@@ -377,7 +383,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             for (request in localStashRequests) {
                 try {
                     if (request == null) stash.clearDictionary()
-                    else stash.saveDictionary(request.uri, request.dictJson, request.pendingChangelog)
+                    else stash.saveDictionary(request.uri, request.dictJson, request.pendingChangelog, request.changelogRemovals)
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         postFailure("編集内容を端末内に退避できませんでした。早めに保存してください。")
@@ -496,6 +502,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             store.loadFromString(stashed.dictJson)
             engine.rebuild()
             changelog.pendingEntries.addAll(stashed.pendingChangelog)
+            changelog.pendingRemovals.addAll(stashed.changelogRemovals)
             withContext(Dispatchers.Main) {
                 hasUnsavedChanges = true
                 wordCount = store.wordCount()
@@ -514,7 +521,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun stashLocalChanges() {
         val uri = currentUri ?: return
         localStashRequests.trySend(
-            LocalStashRequest(uri.toString(), store.toJsonString(), changelog.pendingEntries.toList())
+            LocalStashRequest(
+                uri.toString(), store.toJsonString(),
+                changelog.pendingEntries.toList(), changelog.pendingRemovals.toList()
+            )
         )
     }
 
@@ -1371,7 +1381,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val dictSame = sameDictionary && !hasUnsavedChanges && !githubHasPendingUpload &&
                         runCatching { JSONObject(dictText).toString() == store.toJsonString() }.getOrDefault(false)
                     val csvSame = csvMissing || csvText == null ||
-                        (changelog.pendingEntries.isEmpty() && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
+                        (!changelog.hasPending && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
                     if (dictSame && csvSame) {
                         post("GitHubの辞書と更新履歴に差はありません")
                         return@withContext
@@ -1817,17 +1827,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoSaveIfEnabled()
     }
 
-    fun wordById(id: Int): JSONObject? = engine.lookup(id)
+    fun wordById(id: Int): JSONObject? {
+        wordsVersion
+        return engine.lookup(id)
+    }
 
-    /** 関係先選択などのための簡易前方一致検索 */
-    fun searchFormsForPicker(query: String, limit: Int = 50): List<JSONObject> {
-        val q = query.lowercase()
-        val list = engine.wordsWithFormPrefix(q)
-        return list.sortedWith { a, b ->
+    /**
+     * 関係先選択などのための簡易検索。見出し語の前方一致に続けて、訳語が当たる単語を近い順に並べる。
+     * 見出し語を先にするのは、綴りで探しているときに訳語だけ当たった単語が割り込まないようにするため。
+     */
+    fun searchWordsForPicker(query: String, limit: Int = 50): List<JSONObject> {
+        val byForm = Comparator<JSONObject> { a, b ->
             com.zaslon.zasdict.domain.TextProcessor.compareForms(
                 DictionaryStore.formOf(a), DictionaryStore.formOf(b)
             )
-        }.take(limit)
+        }
+        val formMatches = engine.wordsWithFormPrefix(query.trim().lowercase()).sortedWith(byForm)
+        if (formMatches.size >= limit) return formMatches.take(limit)
+
+        val formMatchIds = formMatches.map { DictionaryStore.idOf(it) }.toSet()
+        val translationMatches = engine.allWords()
+            .filter { DictionaryStore.idOf(it) !in formMatchIds }
+            .mapNotNull { word ->
+                DictionaryStore.translationsOf(word)
+                    .mapNotNull { (_, forms) -> TranslationMatch.rank(forms, query) }
+                    .minOrNull()
+                    ?.let { rank -> rank to word }
+            }
+            .sortedWith(compareBy<Pair<Int, JSONObject>> { it.first }.thenBy(byForm) { it.second })
+            .map { it.second }
+        return (formMatches + translationMatches).take(limit)
     }
 
     // ------------------------------------------------------------------
@@ -1975,7 +2004,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             variationsArr.put(JSONObject().put("title", v.title.trim()).put("form", v.form.trim()))
         }
 
-        if (isNew) {
+        val touchedIds = buildSet {
+            add(id)
+            oldRelations.forEach { add(it.second) }
+            newRelations.forEach { add(it.targetId) }
+            // 見出し語を変えると、この単語を参照している側の表記も書き換わる
+            for (w in store.wordList()) {
+                if (DictionaryStore.relationsOf(w).any { it.second == id }) add(DictionaryStore.idOf(w))
+            }
+        }
+        val before = store.snapshotWords(touchedIds)
+        val beforeForm = if (isNew) null else engine.lookup(id)?.let { DictionaryStore.formOf(it) }
+
+        val changelogEntry = if (isNew) {
             val word = JSONObject()
             word.put("entry", JSONObject().put("id", id).put("form", form))
             word.put("translations", translationsArr)
@@ -2009,9 +2050,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             newRelationList = newRelations
         )
 
+        val after = store.snapshotWords(touchedIds)
+        val changedIds = touchedIds.filter { before[it] != after[it] }.toSet()
+        if (changedIds.isNotEmpty()) {
+            store.editHistory.record(
+                EditStep(
+                    wordId = id,
+                    beforeForm = beforeForm,
+                    afterForm = form,
+                    before = before.filterKeys { it in changedIds },
+                    after = after.filterKeys { it in changedIds }
+                ).also { it.changelogEntry = changelogEntry }
+            )
+        }
+
         clearEditorDraft()
         refreshAfterDataChange()
         return true
+    }
+
+    /** 次に元に戻す登録の見出し語。無ければ null。 */
+    val undoLabel: String? get() = store.editHistory.nextUndo?.label
+
+    /** 次にやり直す登録の見出し語。無ければ null。 */
+    val redoLabel: String? get() = store.editHistory.nextRedo?.label
+
+    /** 次に元に戻す登録が、この単語のものか。詳細画面で、見えていない別の単語を戻さないために使う。 */
+    fun canUndoEditOf(wordId: Int): Boolean {
+        wordsVersion
+        return store.editHistory.nextUndo?.wordId == wordId
+    }
+
+    /** [canUndoEditOf] のやり直し版 */
+    fun canRedoEditOf(wordId: Int): Boolean {
+        wordsVersion
+        return store.editHistory.nextRedo?.wordId == wordId
+    }
+
+    /** 直前の単語の登録を元に戻す */
+    fun undoEdit() {
+        val step = store.editHistory.nextUndo ?: return
+        val applied = store.swapWords(from = step.after, to = step.before)
+        store.editHistory.finishUndo(applied)
+        wordsVersion++
+        if (!applied) {
+            postFailure("「${step.label}」は登録の後に別の変更があったため、元に戻せませんでした。")
+            return
+        }
+        step.changelogEntry?.let { changelog.withdraw(it) }
+        refreshAfterDataChange()
+        post("「${step.label}」の登録を元に戻しました")
+    }
+
+    /** 元に戻した単語の登録をやり直す */
+    fun redoEdit() {
+        val step = store.editHistory.nextRedo ?: return
+        val applied = store.swapWords(from = step.before, to = step.after)
+        store.editHistory.finishRedo(applied)
+        wordsVersion++
+        if (!applied) {
+            postFailure("「${step.label}」は元に戻した後に別の変更があったため、やり直せませんでした。")
+            return
+        }
+        step.changelogEntry = step.changelogEntry?.let { changelog.restore(it) }
+        refreshAfterDataChange()
+        post("「${step.label}」の登録をやり直しました")
     }
 
     private fun updateRelationFormsEverywhere(targetId: Int, newForm: String) {
@@ -2180,11 +2283,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteExample(id: Int) {
         val before = store.toJsonString()
-        val pendingBefore = changelog.pendingEntries.toList()
         store.removeExampleById(id)
         examplesVersion++
         refreshAfterDataChange()
-        offerUndo("例文を削除しました", before, pendingBefore, deletedForm = null)
+        offerUndo("例文を削除しました", before, deletion = null)
     }
 
     fun exampleList(): List<JSONObject> = store.exampleList()
@@ -2271,7 +2373,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val word = engine.lookup(id) ?: return
         val form = DictionaryStore.formOf(word)
         val before = store.toJsonString()
-        val pendingBefore = changelog.pendingEntries.toList()
         store.removeWordById(id)
         for (w in store.wordList()) {
             val rels = w.optJSONArray("relations") ?: continue
@@ -2281,9 +2382,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (r?.optJSONObject("entry")?.optInt("id", -1) == id) rels.remove(i) else i++
             }
         }
-        changelog.addEntry("DELETE", form)
+        val deletion = changelog.addEntry("DELETE", form)
         refreshAfterDataChange()
-        offerUndo("「$form」を削除しました", before, pendingBefore, deletedForm = form)
+        offerUndo("「$form」を削除しました", before, deletion)
     }
 
     /**
@@ -2293,34 +2394,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun offerUndo(
         text: String,
         before: String,
-        pendingBefore: List<ChangelogEntry>,
-        deletedForm: String?
+        deletion: ChangelogEntry?
     ) {
         val after = store.toJsonString()
-        message = AppMessage(text, Semantic.SUC, actionLabel = "元に戻す") { undoDelete(before, after, pendingBefore, deletedForm) }
+        message = AppMessage(text, Semantic.SUC, actionLabel = "元に戻す") { undoDelete(before, after, deletion) }
     }
 
     private fun undoDelete(
         before: String,
         after: String,
-        pendingBefore: List<ChangelogEntry>,
-        deletedForm: String?
+        deletion: ChangelogEntry?
     ) {
         // 削除の後に別の編集や辞書の読み込みがあった場合、削除前に戻すとそれまで消えてしまう
         if (store.toJsonString() != after) {
             postFailure("削除の後に辞書が変更されたため、元に戻せませんでした。")
             return
         }
-        store.loadFromString(before)
-        val pending = changelog.pendingEntries
-        if (pending.size > pendingBefore.size && pending.take(pendingBefore.size) == pendingBefore) {
-            // 削除の記録がまだ更新履歴に書かれていなければ、記録ごと無かったことにする
-            pending.clear()
-            pending.addAll(pendingBefore)
-        } else if (deletedForm != null) {
-            // 自動保存等で削除の記録が書かれた後なので、復活したことを記録する
-            changelog.addEntry("ADD", deletedForm, "削除を元に戻した")
-        }
+        store.loadFromString(before, keepEditHistory = true)
+        deletion?.let { changelog.withdraw(it) }
         examplesVersion++
         refreshAfterDataChange()
         post("元に戻しました")
