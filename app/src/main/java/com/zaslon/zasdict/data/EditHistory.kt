@@ -1,10 +1,11 @@
 package com.zaslon.zasdict.data
 
 /**
- * 単語の登録 1 回分の変更。[before] と [after] は、変わった単語の ID と単語の JSON 文字列（その時点で無ければ null）。
+ * 単語の登録 1 回分の変更。[wordId] は登録した単語。[before] と [after] は、変わった単語の ID と単語の JSON 文字列（その時点で無ければ null）。
  * 対照関係や見出し語の変更は他の単語にも及ぶため、1 回の登録で複数の単語が入ることがある。
  */
 class EditStep(
+    val wordId: Int,
     val beforeForm: String?,
     val afterForm: String?,
     val before: Map<Int, String?>,

@@ -2034,6 +2034,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (changedIds.isNotEmpty()) {
             store.editHistory.record(
                 EditStep(
+                    wordId = id,
                     beforeForm = beforeForm,
                     afterForm = form,
                     before = before.filterKeys { it in changedIds },
@@ -2053,11 +2054,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 次にやり直す登録の見出し語。無ければ null。 */
     val redoLabel: String? get() = store.editHistory.nextRedo?.label
 
+    /** 次に元に戻す登録が、この単語のものか。詳細画面で、見えていない別の単語を戻さないために使う。 */
+    fun canUndoEditOf(wordId: Int): Boolean {
+        wordsVersion
+        return store.editHistory.nextUndo?.wordId == wordId
+    }
+
+    /** [canUndoEditOf] のやり直し版 */
+    fun canRedoEditOf(wordId: Int): Boolean {
+        wordsVersion
+        return store.editHistory.nextRedo?.wordId == wordId
+    }
+
     /** 直前の単語の登録を元に戻す */
     fun undoEdit() {
         val step = store.editHistory.nextUndo ?: return
         val applied = store.swapWords(from = step.after, to = step.before)
         store.editHistory.finishUndo(applied)
+        wordsVersion++
         if (!applied) {
             postFailure("「${step.label}」は登録の後に別の変更があったため、元に戻せませんでした。")
             return
@@ -2071,6 +2085,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val step = store.editHistory.nextRedo ?: return
         val applied = store.swapWords(from = step.before, to = step.after)
         store.editHistory.finishRedo(applied)
+        wordsVersion++
         if (!applied) {
             postFailure("「${step.label}」は元に戻した後に別の変更があったため、やり直せませんでした。")
             return
@@ -2095,7 +2110,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             step.changelogEntry = pending.drop(count).lastOrNull()
         }
-        wordsVersion++
         refreshAfterDataChange()
     }
 

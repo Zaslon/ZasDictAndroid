@@ -93,6 +93,12 @@ fun DetailScreen(
                             Icon(painterResource(R.drawable.home), contentDescription = "ホーム")
                         }
                     }
+                    IconButton(onClick = { vm.undoEdit() }, enabled = vm.canUndoEditOf(wordId)) {
+                        Icon(painterResource(R.drawable.undo), contentDescription = "単語の登録を元に戻す")
+                    }
+                    IconButton(onClick = { vm.redoEdit() }, enabled = vm.canRedoEditOf(wordId)) {
+                        Icon(painterResource(R.drawable.redo), contentDescription = "単語の登録をやり直す")
+                    }
                     IconButton(onClick = {
                         vm.startEditEntry(wordId)
                         if (vm.editorDraft != null) navController.navigate(Routes.EDITOR)

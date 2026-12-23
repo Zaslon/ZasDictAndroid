@@ -8,7 +8,7 @@ import org.junit.Test
 
 class EditHistoryTest {
 
-    private fun step(form: String) = EditStep(form, form, mapOf(1 to "a"), mapOf(1 to "b"))
+    private fun step(form: String) = EditStep(1, form, form, mapOf(1 to "a"), mapOf(1 to "b"))
 
     @Test
     fun undoThenRedo_returnsToSameStep() {
