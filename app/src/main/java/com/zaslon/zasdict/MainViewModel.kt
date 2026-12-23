@@ -31,6 +31,7 @@ import com.zaslon.zasdict.domain.Const
 import com.zaslon.zasdict.domain.EditChoices
 import com.zaslon.zasdict.domain.EditVocabulary
 import com.zaslon.zasdict.domain.SpecialPron
+import com.zaslon.zasdict.domain.TranslationMatch
 import com.zaslon.zasdict.domain.TranslationTags
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1831,15 +1832,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return engine.lookup(id)
     }
 
-    /** 関係先選択などのための簡易前方一致検索 */
-    fun searchFormsForPicker(query: String, limit: Int = 50): List<JSONObject> {
-        val q = query.lowercase()
-        val list = engine.wordsWithFormPrefix(q)
-        return list.sortedWith { a, b ->
+    /**
+     * 関係先選択などのための簡易検索。見出し語の前方一致に続けて、訳語が当たる単語を近い順に並べる。
+     * 見出し語を先にするのは、綴りで探しているときに訳語だけ当たった単語が割り込まないようにするため。
+     */
+    fun searchWordsForPicker(query: String, limit: Int = 50): List<JSONObject> {
+        val byForm = Comparator<JSONObject> { a, b ->
             com.zaslon.zasdict.domain.TextProcessor.compareForms(
                 DictionaryStore.formOf(a), DictionaryStore.formOf(b)
             )
-        }.take(limit)
+        }
+        val formMatches = engine.wordsWithFormPrefix(query.trim().lowercase()).sortedWith(byForm)
+        if (formMatches.size >= limit) return formMatches.take(limit)
+
+        val formMatchIds = formMatches.map { DictionaryStore.idOf(it) }.toSet()
+        val translationMatches = engine.allWords()
+            .filter { DictionaryStore.idOf(it) !in formMatchIds }
+            .mapNotNull { word ->
+                DictionaryStore.translationsOf(word)
+                    .mapNotNull { (_, forms) -> TranslationMatch.rank(forms, query) }
+                    .minOrNull()
+                    ?.let { rank -> rank to word }
+            }
+            .sortedWith(compareBy<Pair<Int, JSONObject>> { it.first }.thenBy(byForm) { it.second })
+            .map { it.second }
+        return (formMatches + translationMatches).take(limit)
     }
 
     // ------------------------------------------------------------------

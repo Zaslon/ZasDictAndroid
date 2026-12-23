@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.zaslon.zasdict.MainViewModel
 import com.zaslon.zasdict.data.DictionaryStore
+import com.zaslon.zasdict.domain.TranslationMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -33,7 +34,7 @@ import org.json.JSONObject
 import com.zaslon.zasdict.ui.theme.einkFocusFrame
 
 /**
- * 前方一致検索で単語を選ぶ共通ダイアログ（関連語・関連単語選択などで共用）。
+ * 見出し語（前方一致）か訳語（部分一致）で検索して単語を選ぶ共通ダイアログ（関連語・関連単語選択などで共用）。
  *
  * 入力のたびに同期検索するとコンポーズ処理（UIスレッド）をブロックするため、
  * LaunchedEffect で入力を軽くデバウンスしたうえで Dispatchers.Default 上で検索する。
@@ -54,7 +55,7 @@ fun WordFormPickerDialog(
     LaunchedEffect(query, excludeIds) {
         if (query.isNotEmpty()) delay(80)
         val result = withContext(Dispatchers.Default) {
-            vm.searchFormsForPicker(query).filter { DictionaryStore.idOf(it) !in excludeIds }
+            vm.searchWordsForPicker(query).filter { DictionaryStore.idOf(it) !in excludeIds }
         }
         candidates = result
     }
@@ -69,7 +70,7 @@ fun WordFormPickerDialog(
                     colors = zasTextFieldColors(),
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("前方一致で検索") },
+                    label = { Text("見出し語か訳語で検索") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = TextStyle(fontFamily = vm.headwordFontFamily)
@@ -86,7 +87,10 @@ fun WordFormPickerDialog(
                                 .padding(vertical = ZasSpace.s8, horizontal = ZasSpace.s4)
                         ) {
                             Text(form, fontFamily = vm.headwordFontFamily)
-                            val tr = DictionaryStore.translationsOf(word).firstOrNull()
+                            val tr = DictionaryStore.translationsOf(word).let { all ->
+                                // 2 行目以降の訳語で当たったときも、選ばれた理由が見えるようにする
+                                all.minByOrNull { TranslationMatch.rank(it.second, query) ?: Int.MAX_VALUE }
+                            }
                             if (tr != null) {
                                 Text(
                                     "${tr.first}：${tr.second.joinToString(", ")}",
