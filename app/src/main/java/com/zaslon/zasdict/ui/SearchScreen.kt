@@ -465,17 +465,12 @@ fun SearchScreen(
                                     fontFamily = vm.headwordFontFamily,
                                     color = if (isSelected) ZasTheme.colors.onSelectedBackground else Color.Unspecified
                                 )
-                                val firstTranslation = DictionaryStore.translationsOf(word)
-                                    .firstOrNull()
-                                    ?.let { (title, forms) -> "$title：${forms.joinToString(", ")}" }
-                                if (firstTranslation != null) {
+                                DictionaryStore.translationsOf(word).forEach { (title, forms) ->
                                     Text(
-                                        text = firstTranslation,
+                                        text = "$title：${forms.joinToString(", ")}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isSelected) ZasTheme.colors.onSelectedBackground
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                                else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
