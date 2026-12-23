@@ -7,7 +7,11 @@ import org.json.JSONObject
 import java.io.File
 
 /** 退避していた、ローカルモードの未保存の辞書 */
-data class StashedDictionary(val dictJson: String, val pendingChangelog: List<ChangelogEntry>)
+data class StashedDictionary(
+    val dictJson: String,
+    val pendingChangelog: List<ChangelogEntry>,
+    val changelogRemovals: List<ChangelogEntry>
+)
 
 /** 退避していた、編集画面の入力中の内容。[baseline] は画面を開いた時点の内容で、変更の有無の判定に使う。 */
 data class StashedDraft<T>(val baseline: T, val current: T)
@@ -33,18 +37,18 @@ class UnsavedStash(context: Context) {
     // ローカルモードの辞書
     // ------------------------------------------------------------------
 
-    fun saveDictionary(uri: String, dictJson: String, pendingChangelog: List<ChangelogEntry>) {
+    fun saveDictionary(
+        uri: String,
+        dictJson: String,
+        pendingChangelog: List<ChangelogEntry>,
+        changelogRemovals: List<ChangelogEntry>
+    ) {
         dictMetaFile.delete()
         writeAtomically(dictFile, dictJson)
         val meta = JSONObject()
             .put("uri", uri)
-            .put("changelog", JSONArray(pendingChangelog.map { e ->
-                JSONObject()
-                    .put("timestamp", e.timestamp)
-                    .put("type", e.type)
-                    .put("form", e.form)
-                    .put("details", e.details)
-            }))
+            .put("changelog", entriesToJson(pendingChangelog))
+            .put("changelogRemovals", entriesToJson(changelogRemovals))
         writeAtomically(dictMetaFile, meta.toString())
     }
 
@@ -56,17 +60,28 @@ class UnsavedStash(context: Context) {
             clearDictionary()
             return null
         }
-        val changelog = meta.optJSONArray("changelog") ?: JSONArray()
-        val entries = (0 until changelog.length()).map { i ->
-            val e = changelog.getJSONObject(i)
-            ChangelogEntry(
-                e.optString("timestamp"),
-                e.optString("type"),
-                e.optString("form"),
-                e.optString("details")
-            )
-        }
-        return StashedDictionary(dictFile.readText(), entries)
+        return StashedDictionary(
+            dictFile.readText(),
+            meta.changelogEntries("changelog"),
+            meta.changelogEntries("changelogRemovals")
+        )
+    }
+
+    private fun entriesToJson(entries: List<ChangelogEntry>) = JSONArray(entries.map { e ->
+        JSONObject()
+            .put("timestamp", e.timestamp)
+            .put("type", e.type)
+            .put("form", e.form)
+            .put("details", e.details)
+    })
+
+    private fun JSONObject.changelogEntries(key: String): List<ChangelogEntry> = objects(key).map { e ->
+        ChangelogEntry(
+            e.optString("timestamp"),
+            e.optString("type"),
+            e.optString("form"),
+            e.optString("details")
+        )
     }
 
     fun clearDictionary() {

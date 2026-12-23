@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // バージョニング規則は README.md「バージョニング規則」を参照
-        versionCode = 26
-        versionName = "20261223b"
+        versionCode = 27
+        versionName = "20261223c"
     }
 
     buildTypes {

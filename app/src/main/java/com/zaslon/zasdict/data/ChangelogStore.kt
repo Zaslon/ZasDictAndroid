@@ -32,6 +32,19 @@ class ChangelogStore(private val context: Context) {
     /** 未保存（メモリ上）のエントリ。辞書保存時にCSVへ追記される */
     val pendingEntries = mutableListOf<ChangelogEntry>()
 
+    /** 書き出した後で「元に戻す」により取り下げたエントリ。辞書が保存されるまで CSV には残し、辞書保存時に取り除く。 */
+    val pendingRemovals = mutableListOf<ChangelogEntry>()
+
+    /** 書き出しの最中のもの。CSV に載るかどうかがまだ決まらないので、[pendingEntries] から直接は外せない。 */
+    private var writingEntries: List<ChangelogEntry> = emptyList()
+    private var writingRemovals: List<ChangelogEntry> = emptyList()
+
+    // 書き出しは別スレッドで動く。連携先が遅いと長引くので、画面側が待つ stateLock は書き込み中には持たない。
+    private val stateLock = Any()
+    private val flushLock = Any()
+
+    val hasPending: Boolean get() = pendingEntries.isNotEmpty() || pendingRemovals.isNotEmpty()
+
     private var currentKey: String? = null
 
     /** 辞書URIハッシュ → 連携中の外部CSV URI のマッピング */
@@ -39,7 +52,7 @@ class ChangelogStore(private val context: Context) {
 
     fun setDictionary(uriString: String?, clearPending: Boolean = true) {
         currentKey = uriString?.let { sha256(it) }
-        if (clearPending) pendingEntries.clear()
+        if (clearPending) clearUnsaved()
     }
 
     private fun sha256(value: String): String {
@@ -113,12 +126,39 @@ class ChangelogStore(private val context: Context) {
     // 追記・読み出し
     // ------------------------------------------------------------------
 
-    fun addEntry(type: String, form: String, details: String = "") {
+    /** @return 記録したエントリ。記録しなかったときは null */
+    fun addEntry(type: String, form: String, details: String = ""): ChangelogEntry? {
         // ADD / CHANGE の直後の CHANGE は、その語が追加・変更済みであることを繰り返すだけなので記録しない。
         // DELETE 後の CHANGE は復活を示すため残す。
-        if (type == "CHANGE" && lastTypeOf(form) in setOf("ADD", "CHANGE")) return
+        if (type == "CHANGE" && lastTypeOf(form) in setOf("ADD", "CHANGE")) return null
         val timestamp = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        pendingEntries.add(ChangelogEntry(timestamp, type, form, details))
+        val entry = ChangelogEntry(timestamp, type, form, details)
+        synchronized(stateLock) { pendingEntries.add(entry) }
+        return entry
+    }
+
+    /** 変更を元に戻したときに、その記録を取り下げる。書き出し済みなら、次の辞書保存で CSV から取り除く。 */
+    fun withdraw(entry: ChangelogEntry) = synchronized(stateLock) {
+        val writing = writingEntries.any { it === entry }
+        if (writing || !pendingEntries.removeSame(entry)) pendingRemovals.add(entry)
+    }
+
+    /**
+     * [withdraw] した記録を戻す。
+     * @return 次に [withdraw] へ渡すエントリ
+     */
+    fun restore(entry: ChangelogEntry): ChangelogEntry = synchronized(stateLock) {
+        val writing = writingRemovals.any { it === entry }
+        if (!writing && pendingRemovals.removeSame(entry)) return entry
+        // 書き出しが終わると、書き出したエントリを参照で探して保留から外す。巻き込まれないよう別のものにする。
+        entry.copy().also { pendingEntries.add(it) }
+    }
+
+    /** 同じ内容の記録が複数あり得るので、値ではなく参照で探す */
+    private fun MutableList<ChangelogEntry>.removeSame(entry: ChangelogEntry): Boolean {
+        val index = indexOfLast { it === entry }
+        if (index >= 0) removeAt(index)
+        return index >= 0
     }
 
     /**
@@ -136,45 +176,45 @@ class ChangelogStore(private val context: Context) {
     }
 
     /**
-     * 辞書保存時に呼び出し、保留中エントリをCSVへ追記する。
+     * 辞書保存時に呼び出し、保留中エントリをCSVへ追記し、取り下げたエントリをCSVから取り除く。
      * 外部CSV連携中は外部ファイルへ、未連携なら内部ストレージへ書き込む。
      * @return 書き込みに成功したか（失敗時は保留エントリを保持したまま false）
      */
-    fun flush(): Boolean {
-        if (pendingEntries.isEmpty()) return true
-
-        val rows = pendingEntries.joinToString("\n") { e ->
-            csvRow(listOf(e.timestamp, e.type, e.form, e.details))
+    fun flush(): Boolean = synchronized(flushLock) {
+        val (entries, removals) = synchronized(stateLock) {
+            writingEntries = pendingEntries.toList()
+            writingRemovals = pendingRemovals.toList()
+            writingEntries to writingRemovals
         }
-
-        val uri = linkedUri()
-        if (uri != null) {
-            // 外部CSVへの追記（read-modify-write。SAFプロバイダの append 非対応に備える）
-            return try {
-                var text = readUriText(uri) ?: ""
-                if (text.isBlank()) text = HEADER + "\n"
-                if (!text.endsWith("\n")) text += "\n"
-                writeUriText(uri, text + rows + "\n")
-                pendingEntries.clear()
-                true
-            } catch (e: Exception) {
-                false
-            }
-        }
-
-        val f = internalFile() ?: return false
-        return try {
-            val writeHeader = !f.exists()
-            f.appendText(buildString {
-                if (writeHeader) append(HEADER + "\n")
-                append(rows)
-                append('\n')
-            })
-            pendingEntries.clear()
-            true
+        val written = try {
+            (entries.isEmpty() && removals.isEmpty()) || writeChanges(entries, removals)
         } catch (e: Exception) {
             false
         }
+        synchronized(stateLock) {
+            if (written) {
+                entries.forEach { pendingEntries.removeSame(it) }
+                removals.forEach { pendingRemovals.removeSame(it) }
+            }
+            writingEntries = emptyList()
+            writingRemovals = emptyList()
+        }
+        written
+    }
+
+    private fun writeChanges(entries: List<ChangelogEntry>, removals: List<ChangelogEntry>): Boolean {
+        val uri = linkedUri()
+        if (uri != null) {
+            // SAFプロバイダの append 非対応に備え、全文を書き直す
+            writeUriText(uri, applyChanges(readUriText(uri) ?: "", entries, removals))
+            return true
+        }
+        val f = internalFile() ?: return false
+        val text = applyChanges(if (f.exists()) f.readText() else "", entries, removals)
+        // 書いている最中に終了されても、それまでの履歴が壊れずに残るようにする
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(text)
+        return tmp.renameTo(f)
     }
 
     /** Dropboxからダウンロードしたテキストを内部ファイルに書き込む（pendingEntriesは保持） */
@@ -190,33 +230,27 @@ class ChangelogStore(private val context: Context) {
 
     /** アプリ内部の履歴ファイルと未保存エントリをすべて削除する */
     fun clearInternal() {
-        pendingEntries.clear()
+        clearUnsaved()
         internalFile()?.delete()
     }
 
     /**
      * 未保存（メモリ上）のエントリだけを破棄する。保存済みのCSVには触れない。
+     * 取り下げは、元に戻した後の辞書に履歴を合わせるためのものなので残す。
      * 外部CSV連携中・クラウド連携中は保存済み履歴の実体がアプリ外にあるため、こちらを使う。
      */
-    fun clearPending() {
+    fun clearPending() = synchronized(stateLock) { pendingEntries.clear() }
+
+    private fun clearUnsaved() = synchronized(stateLock) {
         pendingEntries.clear()
+        pendingRemovals.clear()
     }
 
+    /** 書き出し済みの記録。取り下げたものは、CSV にまだ残っていても含めない。 */
     fun readAll(): List<ChangelogEntry> {
         val text = currentCsvText() ?: return emptyList()
-        val lines = text.split("\n")
-        if (lines.isEmpty()) return emptyList()
-        return lines.drop(1).filter { it.isNotBlank() }.mapNotNull { line ->
-            val cols = parseCsvLine(line)
-            if (cols.size >= 3) {
-                ChangelogEntry(
-                    cols[0],
-                    cols.getOrElse(1) { "" },
-                    cols.getOrElse(2) { "" },
-                    cols.getOrElse(3) { "" }
-                )
-            } else null
-        }
+        val removals = synchronized(stateLock) { pendingRemovals.toList() }
+        return applyChanges(text, emptyList(), removals).split("\n").drop(1).mapNotNull(::parseEntry)
     }
 
     /** 現在の保存先（外部優先）のCSV全文。読めない場合は内部へフォールバック */
@@ -234,41 +268,70 @@ class ChangelogStore(private val context: Context) {
 
     fun exportCsvText(): String = currentCsvText() ?: ""
 
-    // ------------------------------------------------------------------
-    // CSVユーティリティ
-    // ------------------------------------------------------------------
-
-    private fun csvRow(cols: List<String>): String =
-        cols.joinToString(",") { col ->
-            if (col.contains(',') || col.contains('"') || col.contains('\n')) {
-                "\"" + col.replace("\"", "\"\"") + "\""
-            } else col
-        }
-
-    private fun parseCsvLine(line: String): List<String> {
-        val result = mutableListOf<String>()
-        val sb = StringBuilder()
-        var inQuotes = false
-        var i = 0
-        while (i < line.length) {
-            val c = line[i]
-            when {
-                inQuotes && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> {
-                    sb.append('"'); i++
-                }
-                c == '"' -> inQuotes = !inQuotes
-                c == ',' && !inQuotes -> {
-                    result.add(sb.toString()); sb.clear()
-                }
-                else -> sb.append(c)
-            }
-            i++
-        }
-        result.add(sb.toString())
-        return result
-    }
-
     companion object {
         const val HEADER = "timestamp,type,form,details"
+
+        /**
+         * CSV 全文に [entries] を追記し、[removals] を取り除いた全文を返す。
+         * 追記を先にするのは、追記と取り下げの両方が溜まっているエントリがあり得るため。
+         * 他の行は、アプリの外で書かれたものも含めて元の文字列のまま残す。
+         */
+        internal fun applyChanges(
+            text: String,
+            entries: List<ChangelogEntry>,
+            removals: List<ChangelogEntry>
+        ): String {
+            var body = text.ifBlank { HEADER + "\n" }
+            if (!body.endsWith("\n")) body += "\n"
+            val lines = body.removeSuffix("\n").split("\n").toMutableList()
+            entries.forEach { lines.add(csvRow(listOf(it.timestamp, it.type, it.form, it.details))) }
+            for (removal in removals) {
+                val index = lines.indexOfLast { parseEntry(it) == removal }
+                // 0 行目は見出し
+                if (index > 0) lines.removeAt(index)
+            }
+            return lines.joinToString("\n", postfix = "\n")
+        }
+
+        private fun parseEntry(line: String): ChangelogEntry? {
+            if (line.isBlank()) return null
+            val cols = parseCsvLine(line.removeSuffix("\r"))
+            if (cols.size < 3) return null
+            return ChangelogEntry(cols[0], cols[1], cols[2], cols.getOrElse(3) { "" })
+        }
+
+        // ------------------------------------------------------------------
+        // CSVユーティリティ
+        // ------------------------------------------------------------------
+
+        private fun csvRow(cols: List<String>): String =
+            cols.joinToString(",") { col ->
+                if (col.contains(',') || col.contains('"') || col.contains('\n')) {
+                    "\"" + col.replace("\"", "\"\"") + "\""
+                } else col
+            }
+
+        private fun parseCsvLine(line: String): List<String> {
+            val result = mutableListOf<String>()
+            val sb = StringBuilder()
+            var inQuotes = false
+            var i = 0
+            while (i < line.length) {
+                val c = line[i]
+                when {
+                    inQuotes && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> {
+                        sb.append('"'); i++
+                    }
+                    c == '"' -> inQuotes = !inQuotes
+                    c == ',' && !inQuotes -> {
+                        result.add(sb.toString()); sb.clear()
+                    }
+                    else -> sb.append(c)
+                }
+                i++
+            }
+            result.add(sb.toString())
+            return result
+        }
     }
 }

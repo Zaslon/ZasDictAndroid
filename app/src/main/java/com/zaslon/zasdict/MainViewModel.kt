@@ -119,7 +119,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private class LocalStashRequest(
         val uri: String,
         val dictJson: String,
-        val pendingChangelog: List<ChangelogEntry>
+        val pendingChangelog: List<ChangelogEntry>,
+        val changelogRemovals: List<ChangelogEntry>
     )
 
     // 退避は最新の内容さえ書ければよいので、書き込み待ちの古い依頼は捨てる。null は退避の削除。
@@ -381,7 +382,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             for (request in localStashRequests) {
                 try {
                     if (request == null) stash.clearDictionary()
-                    else stash.saveDictionary(request.uri, request.dictJson, request.pendingChangelog)
+                    else stash.saveDictionary(request.uri, request.dictJson, request.pendingChangelog, request.changelogRemovals)
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         postFailure("編集内容を端末内に退避できませんでした。早めに保存してください。")
@@ -500,6 +501,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             store.loadFromString(stashed.dictJson)
             engine.rebuild()
             changelog.pendingEntries.addAll(stashed.pendingChangelog)
+            changelog.pendingRemovals.addAll(stashed.changelogRemovals)
             withContext(Dispatchers.Main) {
                 hasUnsavedChanges = true
                 wordCount = store.wordCount()
@@ -518,7 +520,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun stashLocalChanges() {
         val uri = currentUri ?: return
         localStashRequests.trySend(
-            LocalStashRequest(uri.toString(), store.toJsonString(), changelog.pendingEntries.toList())
+            LocalStashRequest(
+                uri.toString(), store.toJsonString(),
+                changelog.pendingEntries.toList(), changelog.pendingRemovals.toList()
+            )
         )
     }
 
@@ -1375,7 +1380,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val dictSame = sameDictionary && !hasUnsavedChanges && !githubHasPendingUpload &&
                         runCatching { JSONObject(dictText).toString() == store.toJsonString() }.getOrDefault(false)
                     val csvSame = csvMissing || csvText == null ||
-                        (changelog.pendingEntries.isEmpty() && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
+                        (!changelog.hasPending && csvText.trimEnd() == changelog.exportCsvText().trimEnd())
                     if (dictSame && csvSame) {
                         post("GitHubの辞書と更新履歴に差はありません")
                         return@withContext
@@ -1993,9 +1998,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val before = store.snapshotWords(touchedIds)
         val beforeForm = if (isNew) null else engine.lookup(id)?.let { DictionaryStore.formOf(it) }
-        val pendingCount = changelog.pendingEntries.size
 
-        if (isNew) {
+        val changelogEntry = if (isNew) {
             val word = JSONObject()
             word.put("entry", JSONObject().put("id", id).put("form", form))
             word.put("translations", translationsArr)
@@ -2039,7 +2043,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     afterForm = form,
                     before = before.filterKeys { it in changedIds },
                     after = after.filterKeys { it in changedIds }
-                ).apply { changelogEntry = changelog.pendingEntries.drop(pendingCount).lastOrNull() }
+                ).also { it.changelogEntry = changelogEntry }
             )
         }
 
@@ -2076,7 +2080,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             postFailure("「${step.label}」は登録の後に別の変更があったため、元に戻せませんでした。")
             return
         }
-        recordSwap(step, fromForm = step.afterForm, toForm = step.beforeForm)
+        step.changelogEntry?.let { changelog.withdraw(it) }
+        refreshAfterDataChange()
         post("「${step.label}」の登録を元に戻しました")
     }
 
@@ -2090,27 +2095,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             postFailure("「${step.label}」は元に戻した後に別の変更があったため、やり直せませんでした。")
             return
         }
-        recordSwap(step, fromForm = step.beforeForm, toForm = step.afterForm)
-        post("「${step.label}」の登録をやり直しました")
-    }
-
-    private fun recordSwap(step: EditStep, fromForm: String?, toForm: String?) {
-        val pending = changelog.pendingEntries
-        // 同じ内容の記録が複数あり得るので、値ではなく参照で探す
-        val index = pending.indexOfLast { it === step.changelogEntry }
-        if (index >= 0) {
-            pending.removeAt(index)
-            step.changelogEntry = null
-        } else {
-            val count = pending.size
-            when {
-                toForm == null -> changelog.addEntry("DELETE", fromForm ?: "")
-                fromForm == null -> changelog.addEntry("ADD", toForm)
-                else -> changelog.addEntry("CHANGE", toForm, if (fromForm != toForm) "旧: $fromForm" else "")
-            }
-            step.changelogEntry = pending.drop(count).lastOrNull()
-        }
+        step.changelogEntry = step.changelogEntry?.let { changelog.restore(it) }
         refreshAfterDataChange()
+        post("「${step.label}」の登録をやり直しました")
     }
 
     private fun updateRelationFormsEverywhere(targetId: Int, newForm: String) {
@@ -2279,11 +2266,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteExample(id: Int) {
         val before = store.toJsonString()
-        val pendingBefore = changelog.pendingEntries.toList()
         store.removeExampleById(id)
         examplesVersion++
         refreshAfterDataChange()
-        offerUndo("例文を削除しました", before, pendingBefore, deletedForm = null)
+        offerUndo("例文を削除しました", before, deletion = null)
     }
 
     fun exampleList(): List<JSONObject> = store.exampleList()
@@ -2370,7 +2356,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val word = engine.lookup(id) ?: return
         val form = DictionaryStore.formOf(word)
         val before = store.toJsonString()
-        val pendingBefore = changelog.pendingEntries.toList()
         store.removeWordById(id)
         for (w in store.wordList()) {
             val rels = w.optJSONArray("relations") ?: continue
@@ -2380,9 +2365,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (r?.optJSONObject("entry")?.optInt("id", -1) == id) rels.remove(i) else i++
             }
         }
-        changelog.addEntry("DELETE", form)
+        val deletion = changelog.addEntry("DELETE", form)
         refreshAfterDataChange()
-        offerUndo("「$form」を削除しました", before, pendingBefore, deletedForm = form)
+        offerUndo("「$form」を削除しました", before, deletion)
     }
 
     /**
@@ -2392,18 +2377,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun offerUndo(
         text: String,
         before: String,
-        pendingBefore: List<ChangelogEntry>,
-        deletedForm: String?
+        deletion: ChangelogEntry?
     ) {
         val after = store.toJsonString()
-        message = AppMessage(text, Semantic.SUC, actionLabel = "元に戻す") { undoDelete(before, after, pendingBefore, deletedForm) }
+        message = AppMessage(text, Semantic.SUC, actionLabel = "元に戻す") { undoDelete(before, after, deletion) }
     }
 
     private fun undoDelete(
         before: String,
         after: String,
-        pendingBefore: List<ChangelogEntry>,
-        deletedForm: String?
+        deletion: ChangelogEntry?
     ) {
         // 削除の後に別の編集や辞書の読み込みがあった場合、削除前に戻すとそれまで消えてしまう
         if (store.toJsonString() != after) {
@@ -2411,15 +2394,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         store.loadFromString(before, keepEditHistory = true)
-        val pending = changelog.pendingEntries
-        if (pending.size > pendingBefore.size && pending.take(pendingBefore.size) == pendingBefore) {
-            // 削除の記録がまだ更新履歴に書かれていなければ、記録ごと無かったことにする
-            pending.clear()
-            pending.addAll(pendingBefore)
-        } else if (deletedForm != null) {
-            // 自動保存等で削除の記録が書かれた後なので、復活したことを記録する
-            changelog.addEntry("ADD", deletedForm, "削除を元に戻した")
-        }
+        deletion?.let { changelog.withdraw(it) }
         examplesVersion++
         refreshAfterDataChange()
         post("元に戻しました")

@@ -11,7 +11,7 @@ class EditStep(
     val before: Map<Int, String?>,
     val after: Map<Int, String?>
 ) {
-    /** この変更が更新履歴に残した記録。まだ書き出されていなければ、取り消すときに記録ごと外す。 */
+    /** この変更が更新履歴に残した記録。直前の記録と重なるため残さなかったときは null。 */
     var changelogEntry: ChangelogEntry? = null
 
     val label: String get() = afterForm ?: beforeForm ?: ""
