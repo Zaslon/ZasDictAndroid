@@ -602,7 +602,7 @@ fun SettingsScreen(vm: MainViewModel, navController: NavController, snackbarHost
  * 行全体を押せるようにし、支援技術にはひとまとまりの選択肢として伝える。
  */
 @Composable
-private fun <T> RadioGroup(
+internal fun <T> RadioGroup(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,

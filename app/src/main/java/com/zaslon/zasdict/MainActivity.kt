@@ -43,6 +43,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.zaslon.zasdict.data.MergeCounts
 import com.zaslon.zasdict.ui.AppSnackbarVisuals
 import com.zaslon.zasdict.ui.ChangelogScreen
 import com.zaslon.zasdict.ui.DialogTitle
@@ -54,6 +55,7 @@ import com.zaslon.zasdict.ui.ExampleEditorScreen
 import com.zaslon.zasdict.ui.ExamplesScreen
 import com.zaslon.zasdict.ui.LegendEditorScreen
 import com.zaslon.zasdict.ui.LegendScreen
+import com.zaslon.zasdict.ui.MergeDialog
 import com.zaslon.zasdict.ui.ReadingDictionaryDialog
 import com.zaslon.zasdict.ui.SearchScreen
 import com.zaslon.zasdict.ui.SettingsScreen
@@ -198,21 +200,57 @@ fun ZasDictApp(vm: MainViewModel = viewModel()) {
     }
 
     vm.gitHubLoadPlan?.let { plan ->
-        AlertDialog(
+        if (plan.conflicts.isNotEmpty()) {
+            MergeDialog(
+                conflicts = plan.conflicts,
+                choices = plan.choices,
+                onChoose = plan::choose,
+                onChooseAll = plan::chooseAll,
+                onConfirm = { vm.confirmGitHubLoad() },
+                onDismiss = { vm.cancelGitHubLoad() }
+            )
+        } else AlertDialog(
             onDismissRequest = { vm.cancelGitHubLoad() },
             modifier = Modifier.einkFocusFrame(),
             title = { DialogTitle("GitHubから読み込む") },
             text = {
-                Text(
-                    "GitHubの内容で置き換えます。次のものは破棄されます。\n" +
-                        plan.discarded.joinToString("\n") { "・$it" }
-                )
+                Text(buildList {
+                    val result = plan.result
+                    if (result == null) {
+                        add("GitHubの内容を端末に読み込みます。")
+                    } else {
+                        add("GitHubの変更を端末の辞書に取り込みます。端末の変更は残ります。")
+                        add("取り込む変更: ${countsText(result.incoming)}")
+                        if (!result.outgoing.isZero) add("まだコミットしていない端末の変更: ${countsText(result.outgoing)}")
+                    }
+                    plan.closing?.let { add("表示中の辞書「$it」は閉じます。保存していない変更は破棄されます。") }
+                }.joinToString("\n"))
             },
             confirmButton = {
-                ZasDestructiveButton(onClick = { vm.confirmGitHubLoad() }) { Text("破棄して読み込む") }
+                ZasTextButton(onClick = { vm.confirmGitHubLoad() }) { Text("読み込む") }
             },
             dismissButton = {
                 ZasTextButton(onClick = { vm.cancelGitHubLoad() }) { Text("キャンセル") }
+            }
+        )
+    }
+
+    if (vm.gitHubRemoteChanged) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissGitHubRemoteChanged() },
+            modifier = Modifier.einkFocusFrame(),
+            title = { DialogTitle("GitHubにコミットできませんでした") },
+            text = {
+                Text(
+                    "GitHubの辞書が更新されています。GitHubから読み込んで変更を統合してから、もう一度コミットしてください。\n" +
+                        "編集内容は端末内に残っています。"
+                )
+            },
+            confirmButton = {
+                ZasTextButton(onClick = { vm.reloadFromGitHub() }) { Text("GitHubから読み込む") }
+            },
+            dismissButton = {
+                ZasTextButton(onClick = { vm.dismissGitHubRemoteChanged() }) { Text("閉じる") }
             }
         )
     }
@@ -349,3 +387,5 @@ private fun TabletSearchDetailLayout(
         }
     }
 }
+
+private fun countsText(c: MergeCounts): String = "追加 ${c.added}・変更 ${c.changed}・削除 ${c.removed}"

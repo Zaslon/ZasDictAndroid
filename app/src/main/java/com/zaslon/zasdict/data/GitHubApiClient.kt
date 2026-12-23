@@ -1,5 +1,7 @@
 package com.zaslon.zasdict.data
 
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -7,18 +9,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class GitHubApiClient {
-
+class GitHubApiClient(
     // 低速回線（テザリング等）でも辞書のアップロードが切れないよう長めに取る
-    private val http = OkHttpClient.Builder()
+    private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
+) {
 
     data class FileEntry(
         val name: String,
@@ -39,6 +42,11 @@ class GitHubApiClient {
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
 
+    private fun contentsUrl(owner: String, repo: String, path: String, ref: String?): HttpUrl {
+        val url = "${GitHubConfig.API_BASE}/repos/$owner/$repo/contents/$path".toHttpUrl()
+        return if (ref == null) url else url.newBuilder().addQueryParameter("ref", ref).build()
+    }
+
     // ------------------------------------------------------------------
     // アカウント情報
     // ------------------------------------------------------------------
@@ -56,10 +64,13 @@ class GitHubApiClient {
     // ファイル操作
     // ------------------------------------------------------------------
 
-    /** ファイルの内容と SHA を取得する */
-    fun getFileContent(token: String, owner: String, repo: String, path: String): FileContent {
-        val url = "${GitHubConfig.API_BASE}/repos/$owner/$repo/contents/$path"
-        val resp = http.newCall(requestBuilder(token, url).get().build()).execute()
+    /**
+     * ファイルの内容と SHA を取得する
+     * @param branch 読むブランチ。null は既定のブランチ
+     */
+    fun getFileContent(token: String, owner: String, repo: String, path: String, branch: String? = null): FileContent {
+        val url = contentsUrl(owner, repo, path, branch)
+        val resp = http.newCall(requestBuilder(token, url.toString()).get().build()).execute()
         val bodyStr = resp.body?.string()?.takeIf { it.isNotBlank() }
             ?: throw IOException("レスポンスが空です (${resp.code})")
         if (!resp.isSuccessful) {
@@ -141,11 +152,16 @@ class GitHubApiClient {
     // 複数ファイルを1コミットにまとめる（Git Data API）
     // ------------------------------------------------------------------
 
-    data class FileChange(val path: String, val content: String)
+    data class FileChange(
+        val path: String,
+        val content: String,
+        /** この内容の元にした版の blob の sha。null は GitHub に無かった（または分からない）。 */
+        val baseSha: String?
+    )
 
     /**
      * 複数ファイルへの変更を1つのコミットとして作成する。
-     * Git Data API（Trees API）を使用するため、ファイルの現在のSHAは不要。
+     * 最後に同期した版から書き換わっていたら、何も書き込まずに [HttpStatusException]（409）を投げる。
      */
     fun commitFiles(
         token: String, owner: String, repo: String, branch: String,
@@ -160,6 +176,15 @@ class GitHubApiClient {
             throw HttpStatusException(refResp.code, "ブランチ参照取得失敗 (${refResp.code}): ${runCatching { JSONObject(refBody).optString("message") }.getOrDefault(refBody)}")
         }
         val currentCommitSha = JSONObject(refBody).getJSONObject("object").getString("sha")
+
+        // ここから先は端末の全文で置き換えるので、止めないと他の端末の変更が黙って消える
+        // （最後の ref の更新の失敗では、この数秒の間の更新しか防げない）。
+        for (file in files) {
+            val remoteSha = remoteSha(token, owner, repo, file.path, currentCommitSha) ?: continue
+            if (remoteSha != file.baseSha && remoteSha != blobSha(file.content)) {
+                throw HttpStatusException(409, "最後に同期した後で更新されています: ${file.path}")
+            }
+        }
 
         // 2. 現在のコミットからベースツリーのSHAを取得
         val commitUrl = "${GitHubConfig.API_BASE}/repos/$owner/$repo/git/commits/$currentCommitSha"
@@ -224,6 +249,16 @@ class GitHubApiClient {
         }
     }
 
+    /** [ref] の時点のファイルの blob の sha。無ければ null。 */
+    private fun remoteSha(token: String, owner: String, repo: String, path: String, ref: String): String? {
+        val url = contentsUrl(owner, repo, path, ref).toString()
+        http.newCall(requestBuilder(token, url).get().build()).execute().use { resp ->
+            if (resp.code == 404) return null
+            if (!resp.isSuccessful) throw HttpStatusException(resp.code, "ファイル取得失敗 (${resp.code})")
+            return JSONObject(resp.body?.string() ?: throw IOException("レスポンスが空です (${resp.code})")).getString("sha")
+        }
+    }
+
     // ------------------------------------------------------------------
     // ディレクトリ一覧
     // ------------------------------------------------------------------
@@ -262,6 +297,14 @@ class GitHubApiClient {
     }
 
     companion object {
+        /** git がこの内容のファイルに付ける sha（"blob <バイト数>\0" を前に付けた SHA-1）。 */
+        fun blobSha(content: String): String {
+            val body = content.toByteArray(Charsets.UTF_8)
+            val digest = MessageDigest.getInstance("SHA-1")
+            digest.update("blob ${body.size}\u0000".toByteArray())
+            return digest.digest(body).joinToString("") { "%02x".format(it) }
+        }
+
         /** 画面に表示するエラーメッセージの最大長（レスポンス本文の垂れ流しを防ぐ） */
         private const val ERROR_MESSAGE_LIMIT = 300
     }
